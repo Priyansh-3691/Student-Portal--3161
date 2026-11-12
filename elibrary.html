@@ -489,6 +489,15 @@
       grid-template-columns: repeat(3, 1fr);
       gap: 22px
     }
+    .approval-panel { display:none; margin:0 0 24px; padding:20px; border:1px solid var(--blue-wash); border-radius:16px; background:var(--surface); }
+    .approval-panel.open { display:block; }
+    .approval-panel h2 { margin:0 0 14px; font-family:'Sora',sans-serif; font-size:18px; }
+    .approval-item { display:flex; align-items:center; justify-content:space-between; gap:14px; padding:12px 0; border-top:1px solid rgba(15,27,51,.08); }
+    .approval-item p { margin:4px 0; color:var(--ink-soft); font-size:12px; }
+    .approval-actions { display:flex; gap:8px; flex-shrink:0; }
+    .approval-actions button { border:0; border-radius:8px; padding:8px 11px; color:white; background:var(--blue); cursor:pointer; font-weight:700; }
+    .approval-actions .reject { background:var(--danger); }
+    @media(max-width:600px) { .approval-item { align-items:flex-start; flex-direction:column; } }
 
     .res-card {
       background: var(--surface);
@@ -874,6 +883,7 @@
       }
     }
   </style>
+  <script type="module" src="./guard-bootstrap.js"></script>
 </head>
 
 <body>
@@ -906,7 +916,7 @@
         <div class="greeting">
           <div class="eyebrow"><span class="dot"></span> Crowdsourced Resources</div>
           <h1>E-Library</h1>
-          <p>Textbooks, notes, syllabus and PYQs shared by your batch.</p>
+          <p>Browse books, notes, syllabus and PYQs shared by students.</p>
         </div>
         <button class="contribute-btn" id="contributeBtn"><i class="fas fa-plus"></i> Contribute Resource</button>
       </div>
@@ -925,6 +935,8 @@
         <button class="tab-btn" data-cat="PYQ">PYQs</button>
       </div>
     </div>
+
+
 
     <div class="res-grid" id="resGrid">
       <div class="empty-state"><i class="fas fa-spinner fa-spin"></i>
@@ -982,31 +994,7 @@
   <script src="ui-feedback.js"></script>
   <script type="module">
     import { supabase } from "./supabase-config.js";
-    // Firebase SDKs Import
-    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
-    import { getFirestore, collection, addDoc, getDocs, deleteDoc, doc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
-
-    // --- YOUR EXACT FIREBASE CONFIGURATION ---
-    const firebaseConfig = {
-      apiKey: "AIzaSyDT5PWeMm85EScNPaxU6QoE4VoISPAg4eQ",
-      authDomain: "mgm-coet-unoffical.firebaseapp.com",
-      databaseURL: "https://mgm-coet-unoffical-default-rtdb.europe-west1.firebasedatabase.app",
-      projectId: "mgm-coet-unoffical",
-      storageBucket: "mgm-coet-unoffical.firebasestorage.app",
-      messagingSenderId: "456186174768",
-      appId: "1:456186174768:web:bfb84d17df5ca242ee3cf5",
-      measurementId: "G-2PSJWK1GNM"
-    };
-
-    // --- YOUR EXACT CLOUDINARY DETAILS ---
-    const CLOUDINARY_CLOUD_NAME = "n4yrq0td";
-    const CLOUDINARY_UPLOAD_PRESET = "mgmcoet";
-    // -------------------------------------
-
-    // Initialize Firebase
-    const app = initializeApp(firebaseConfig);
-    const db = getFirestore(app);
-
+    import { getCloudinaryUploadSignature, uploadSignedCloudinaryFile } from "./cloudinary-upload.js";
     const CAT_META = {
       Textbook: { icon: 'fa-book', cls: 'icon-blue' },
       Notes: { icon: 'fa-file-lines', cls: 'icon-indigo' },
@@ -1027,6 +1015,7 @@
     let selectedShareResource = null;
     let currentUser = null;
 
+
     function escapeHTML(value) {
       return String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
     }
@@ -1043,8 +1032,11 @@
     }
 
     function resourcePageUrl(resource) {
-      const url = new URL('elibrary.html', location.href);
+      // Open shared resources inside the portal shell so the recipient keeps
+      // the normal portal navigation and can return to Community/E-Library.
+      const url = new URL('index.html', location.href);
       url.searchParams.set('resource', String(resource.id));
+      url.hash = 'elibrary';
       return url.href;
     }
 
@@ -1086,20 +1078,25 @@
       document.getElementById('shareOverlay').classList.add('open');
     }
 
-    // 1. Fetch Resources from Firebase Firestore
+    // The backend returns approved resources only; pending documents stay private.
     async function loadResources() {
       try {
-        const querySnapshot = await getDocs(collection(db, "elibrary_resources"));
-        resources = [];
-        querySnapshot.forEach((doc) => {
-          resources.push({ id: doc.id, ...doc.data() });
-        });
+        const { data, error } = await supabase.functions.invoke('elibrary-resources', { body: { action: 'list_public' } });
+        if (error) throw error;
+        if (data?.error) throw new Error(data.error);
+        resources = data?.resources || [];
         // Sort array locally by timestamp (newest first)
         resources.sort((a, b) => b.timestamp - a.timestamp);
         render();
       } catch (error) {
         console.error("Error fetching data:", error);
-        document.getElementById('resGrid').innerHTML = `<div class="empty-state">Error loading database. Make sure Firestore rules are set properly.</div>`;
+        const detail = String(error?.message || 'Please try again later.');
+        const state = document.getElementById('resGrid');
+        state.replaceChildren();
+        const message = document.createElement('div');
+        message.className = 'empty-state';
+        message.textContent = `Could not load E-Library resources: ${detail}`;
+        state.appendChild(message);
       }
     }
 
@@ -1127,11 +1124,11 @@
 
     function render() {
       const grid = document.getElementById('resGrid');
-      const filtered = resources.filter(r => {
+      const filtered = resources.filter(r => (r.status === 'approved' || !r.status) && (() => {
         const catOk = activeCat === 'All' || r.category === activeCat;
         const searchOk = !searchTerm || String(r?.title || '').toLowerCase().includes(searchTerm);
         return catOk && searchOk;
-      });
+      })());
       if (!filtered.length) {
         grid.innerHTML = `<div class="empty-state"><i class="fas fa-book-open"></i><div>No resources match your search yet.</div></div>`;
         return;
@@ -1147,7 +1144,9 @@
       if (!resource || !currentUser || resource.ownerId !== currentUser.id) return;
       if (!await portalConfirm(`Delete "${resource.title}" from the eLibrary?`, { danger: true, confirmText: 'Delete resource' })) return;
       try {
-        await deleteDoc(doc(db, 'elibrary_resources', resource.id));
+        const { data, error } = await supabase.functions.invoke('elibrary-resources', { body: { action: 'delete_mine', id: resource.id } });
+        if (error) throw error;
+        if (data?.error) throw new Error(data.error);
         resources = resources.filter(r => r.id !== resource.id);
         render();
         showToast('Your resource was deleted');
@@ -1221,43 +1220,28 @@
       submitBtn.disabled = true;
 
       try {
-        // Step A: Upload File to Cloudinary
-        const formData = new FormData();
-        formData.append('file', fileInput);
-        formData.append('upload_preset', CLOUDINARY_UPLOAD_PRESET);
-
-        // UPDATED ENDPOINT: '/auto/upload' handle karega PDF files ko automatically
-        const cloudinaryRes = await fetch(`https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/auto/upload`, {
-          method: 'POST',
-          body: formData
-        });
-        const cloudinaryData = await cloudinaryRes.json();
-
-        if (cloudinaryData.error) {
-          throw new Error(cloudinaryData.error.message);
-        }
+        // The server checks the signed-in student and signs only an E-Library upload.
+        const uploadSignature = await getCloudinaryUploadSignature(supabase, { purpose: 'elibrary_resource' });
+        const cloudinaryData = await uploadSignedCloudinaryFile(uploadSignature, fileInput);
 
         const fileUrl = cloudinaryData.secure_url;
-
         // Step B: Save metadata to Firebase Firestore
         submitBtn.innerHTML = '<i class="fas fa-database"></i> Saving Info...';
 
-        await addDoc(collection(db, "elibrary_resources"), {
-          title: title,
-          category: category,
-          link: fileUrl,
-          mime: fileInput.type,
-          ownerId: currentUser.id,
-          author: currentUser.user_metadata?.full_name || currentUser.user_metadata?.name || 'Student Contributor',
-          rating: 5.0,
-          timestamp: Date.now()
+        const { data: savedResource, error: saveError } = await supabase.functions.invoke('elibrary-resources', {
+          body: {
+            action: 'create', title, category, link: fileUrl,
+            public_id: cloudinaryData.public_id, resource_type: cloudinaryData.resource_type, mime: fileInput.type
+          }
         });
+        if (saveError) throw saveError;
+        if (savedResource?.error) throw new Error(savedResource.error);
 
         // Reset UI & Refresh List
         document.getElementById('contributeForm').reset();
         overlay.classList.remove('open');
-        showToast('Resource Added Successfully!');
-        loadResources(); // Fetch updated list
+        showToast('Upload sent for admin approval');
+        loadResources();
 
       } catch (error) {
         console.error("Upload error:", error);
@@ -1272,11 +1256,21 @@
     // Initial Load Call
     const { data: { session } } = await supabase.auth.getSession();
     currentUser = session?.user || null;
-    supabase.auth.onAuthStateChange((_event, session) => { currentUser = session?.user || null; render(); });
-    loadResources().then(() => {
-      const requestedId = new URLSearchParams(location.search).get('resource');
-      if (requestedId) openResource(resources.find(r => r.id === requestedId));
-    });
+    if (!currentUser) {
+      const loginUrl = new URL('login.html', location.href);
+      loginUrl.searchParams.set('returnTo', location.href);
+      try { window.top.location.replace(loginUrl.href); }
+      catch { location.replace(loginUrl.href); }
+    } else {
+      supabase.auth.onAuthStateChange((_event, session) => {
+        currentUser = session?.user || null;
+        render();
+      });
+      loadResources().then(() => {
+        const requestedId = new URLSearchParams(location.search).get('resource');
+        if (requestedId) openResource(resources.find(r => r.id === requestedId));
+      });
+    }
   </script>
 </body>
 

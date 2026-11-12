@@ -683,6 +683,7 @@
             }
         }
     </style>
+  <script type="module" src="./guard-bootstrap.js"></script>
 </head>
 
 <body>
@@ -713,7 +714,7 @@
                 <div>
                     <div class="eyebrow"><span class="dot"></span> NOTICE BOARD</div>
                     <h1>All Notices</h1>
-                    <p>Every university &amp; college circular, in one place.</p>
+                    <p>College and university notices in one place.</p>
                 </div>
                 <div class="count-pill"><i class="fas fa-thumbtack"></i> <span id="resultCount">0</span> Notices</div>
             </div>
@@ -780,14 +781,17 @@
 
         async function loadNotices() {
             allNotices = [];
-            try {
-                const querySnapshot = await getDocs(collection(db, "notices"));
+            const [firebaseResult, sessionResult] = await Promise.allSettled([
+                getDocs(collection(db, "notices")),
+                supabase.auth.getSession()
+            ]);
+            if (firebaseResult.status === 'fulfilled') {
+                const querySnapshot = firebaseResult.value;
                 querySnapshot.forEach((doc) => { allNotices.push({ id: doc.id, ...doc.data() }); });
-            } catch (error) {
-                console.error("Error fetching notices:", error);
-            }
+            } else console.error("Error fetching notices:", firebaseResult.reason);
+            const session = sessionResult.status === 'fulfilled' ? sessionResult.value.data?.session : null;
+            if (sessionResult.status === 'rejected') console.error('Could not read the current session:', sessionResult.reason);
             try {
-                const { data: { session } } = await supabase.auth.getSession();
                 if (session) {
                     const { data, error } = await supabase.from('academic_notices').select('*').order('created_at', { ascending: false });
                     if (error) throw error;

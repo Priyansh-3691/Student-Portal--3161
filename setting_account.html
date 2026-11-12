@@ -252,6 +252,7 @@ html{overflow-x:hidden;max-width:100vw;}
         .config-row { flex-wrap: wrap; gap: 10px; }
     }
 </style>
+  <script type="module" src="./guard-bootstrap.js"></script>
 </head>
 <body>
 
@@ -304,17 +305,17 @@ html{overflow-x:hidden;max-width:100vw;}
             <!-- Pane 1: Account Profile -->
             <div class="pane active" id="pane-account">
                 <h2 class="pane-title">Account Profile</h2>
-                <p class="pane-subtitle">Manage your personal information and student credentials.</p>
+                <p class="pane-subtitle">Update your profile and student details.</p>
                 
                 <div class="avatar-upload">
                     <div class="avatar-preview" id="setAvatar" aria-label="Profile picture">P</div>
                     <div>
                         <div class="avatar-actions">
-                            <input type="file" id="avatarFile" accept="image/jpeg,image/png,image/gif" hidden>
+                            <input type="file" id="avatarFile" accept="image/jpeg,image/png,image/webp" hidden>
                             <button class="btn btn-outline" id="changePhotoBtn" type="button"><i class="fas fa-upload"></i> Change Photo</button>
                             <button class="btn btn-danger" id="removePhotoBtn" type="button" aria-label="Remove profile picture"><i class="fas fa-trash"></i></button>
                         </div>
-                        <p style="font-size: 11.5px; color: var(--ink-faint); margin-top: 8px;">JPG, GIF or PNG. Maximum file size: 2 MB.</p>
+                        <p style="font-size: 11.5px; color: var(--ink-faint); margin-top: 8px;">JPG, PNG or WebP. Maximum file size: 5 MB.</p>
                     </div>
                 </div>
 
@@ -381,12 +382,12 @@ html{overflow-x:hidden;max-width:100vw;}
             <!-- Pane 2: Preferences -->
             <div class="pane" id="pane-preferences">
                 <h2 class="pane-title">App Preferences</h2>
-                <p class="pane-subtitle">Customize how the Student Portal looks and behaves for you.</p>
+                <p class="pane-subtitle">Set your display and home page preferences.</p>
 
                 <div class="config-row">
                     <div class="config-info">
                         <h4>Dark Mode</h4>
-                        <p>Switch between light and dark themes.</p>
+                        <p>Use a dark theme.</p>
                     </div>
                     <label class="toggle-switch">
                         <input type="checkbox" id="darkModeToggle" aria-label="Enable dark mode">
@@ -397,7 +398,7 @@ html{overflow-x:hidden;max-width:100vw;}
                 <div class="config-row">
                     <div class="config-info">
                         <h4>Compact View</h4>
-                        <p>Reduce padding and margins to fit more content on the screen.</p>
+                        <p>Fit more on screen.</p>
                     </div>
                     <label class="toggle-switch">
                         <input type="checkbox" id="compactViewToggle">
@@ -423,7 +424,7 @@ html{overflow-x:hidden;max-width:100vw;}
             <!-- Pane 3: Notifications -->
             <div class="pane" id="pane-notifications">
                 <h2 class="pane-title">Notification Settings</h2>
-                <p class="pane-subtitle">Enable push on each phone or laptop to receive message and academic alerts even when the portal tab is closed. Sound follows your browser and device notification settings.</p>
+                <p class="pane-subtitle">Get push alerts on each device, even when the portal is closed.</p>
                 <div class="config-row">
                     <div class="config-info">
                         <h4>Background Push on This Device</h4>
@@ -440,7 +441,7 @@ html{overflow-x:hidden;max-width:100vw;}
                 <div class="config-row">
                     <div class="config-info">
                         <h4>Attendance Alerts</h4>
-                        <p>Get notified if your overall attendance drops below 75%.</p>
+                        <p>Alert me when attendance is below 75%.</p>
                     </div>
                     <label class="toggle-switch">
                         <input type="checkbox" data-notification-category="attendance" checked>
@@ -451,7 +452,7 @@ html{overflow-x:hidden;max-width:100vw;}
                 <div class="config-row">
                     <div class="config-info">
                         <h4>Community Messages</h4>
-                        <p>Receive browser alerts for new direct and group messages.</p>
+                        <p>Notify me about direct and group messages.</p>
                     </div>
                     <label class="toggle-switch">
                         <input type="checkbox" data-notification-category="community" checked>
@@ -462,7 +463,7 @@ html{overflow-x:hidden;max-width:100vw;}
                 <div class="config-row">
                     <div class="config-info">
                         <h4>New Assignments & Exam Dates</h4>
-                        <p>Alerts when faculty uploads a new assignment or official notice.</p>
+                        <p>Notify me about assignments and notices.</p>
                     </div>
                     <label class="toggle-switch">
                         <input type="checkbox" data-notification-category="academics" checked>
@@ -473,7 +474,7 @@ html{overflow-x:hidden;max-width:100vw;}
                 <div class="config-row">
                     <div class="config-info">
                         <h4>Email Digest</h4>
-                        <p>Receive a weekly summary of portal activities and pending tasks.</p>
+                        <p>Get a weekly portal summary.</p>
                     </div>
                     <label class="toggle-switch">
                         <input type="checkbox" data-notification-category="emailDigest">
@@ -485,7 +486,7 @@ html{overflow-x:hidden;max-width:100vw;}
             <!-- Pane 4: Security -->
             <div class="pane" id="pane-security">
                 <h2 class="pane-title">Security & Login</h2>
-                <p class="pane-subtitle">Keep your account secure and manage active sessions.</p>
+                <p class="pane-subtitle">Update your password and chat security.</p>
 
                 <div class="form-group">
                     <label class="form-label">Current Password</label>
@@ -508,14 +509,14 @@ html{overflow-x:hidden;max-width:100vw;}
 
                 <div class="form-group" style="padding:18px 0 22px;border-top:1px solid var(--border);">
                     <label class="form-label">Chat Security Keyword</label>
-                    <p style="margin:0 0 12px;color:var(--ink-soft);font-size:12.5px;line-height:1.5">Change your keyword with the current keyword, recover it with your account-password-protected Recovery Codes file, or refresh the file after changing your account password.</p>
+                    <p style="margin:0 0 12px;color:var(--ink-soft);font-size:12.5px;line-height:1.5">Change your keyword, restore chats with Recovery Codes, or create a new chat identity. New identities cannot read old encrypted messages.</p>
                     <a class="btn btn-outline" href="change_keyword.html" style="display:inline-flex;align-items:center;text-decoration:none">Change / recover keyword</a>
                 </div>
 
                 <div class="config-row" style="border-top: 1px solid var(--border); padding-top: 24px;">
                     <div class="config-info">
                         <h4>Two-Factor Authentication (2FA)</h4>
-                        <p>Require a verification code when logging in from an unrecognized device.</p>
+                        <p>Require a code on new devices.</p>
                     </div>
                     <label class="toggle-switch">
                         <input type="checkbox">
@@ -525,7 +526,7 @@ html{overflow-x:hidden;max-width:100vw;}
 
                 <div class="danger-zone">
                     <h4>Log out from all devices</h4>
-                    <p>If you suspect unauthorized access, you can force log out all current active sessions.</p>
+                    <p>Sign out of all active sessions if you suspect someone accessed your account.</p>
                     <button class="btn btn-danger" id="forceLogoutBtn"><i class="fas fa-sign-out-alt"></i> Force Logout Everywhere</button>
                 </div>
             </div>
@@ -556,7 +557,6 @@ html{overflow-x:hidden;max-width:100vw;}
 <script src="ui-feedback.js"></script>
 <script type="module">
   import { requireAuth, loadProfile, saveProfile, saveAvatarUrl, changePassword, resetPasswordRequest, signOutEverywhere, supabase } from './auth.js';
-  import { CLOUDINARY_CLOUD, CLOUDINARY_PRESET } from './chat-config.js';
   import { getNotificationPreferences, saveNotificationPreferences, requestBrowserNotifications, subscribeToBrowserPush } from './portal-notifications.js';
   import { VAPID_PUBLIC_KEY } from './push-config.js';
   const $ = (id) => document.getElementById(id);
@@ -608,6 +608,7 @@ html{overflow-x:hidden;max-width:100vw;}
     }
   });
   let currentAvatarUrl = '';
+  let currentAvatarPublicId = '';
   let currentFullName = 'Student';
   let savedProfile = null;
 
@@ -625,6 +626,16 @@ html{overflow-x:hidden;max-width:100vw;}
         avatar.textContent = (name || 'S').trim().charAt(0).toUpperCase() || 'S';
       }
     });
+  }
+
+  async function profileMediaAction(action, fields = {}) {
+    const body = new FormData();
+    body.set('action', action);
+    Object.entries(fields).forEach(([key, value]) => body.set(key, value));
+    const { data, error } = await supabase.functions.invoke('profile-media', { body });
+    if (error) throw error;
+    if (data?.error) throw new Error(data.error);
+    return data;
   }
 
   const session = await requireAuth();
@@ -844,6 +855,7 @@ html{overflow-x:hidden;max-width:100vw;}
         miniProfile.querySelector('span').textContent = p.roll_no || '';
       }
       currentAvatarUrl = session.user.user_metadata?.avatar_url || '';
+      currentAvatarPublicId = session.user.user_metadata?.avatar_public_id || '';
       renderAvatar(currentAvatarUrl);
     }catch(e){ portalToast('Unable to load profile: ' + e.message, 'error'); }
   }
@@ -855,27 +867,34 @@ html{overflow-x:hidden;max-width:100vw;}
   $('avatarFile').addEventListener('change', async (event) => {
     const file = event.target.files?.[0];
     if (!file) return;
-    if (!['image/jpeg', 'image/png', 'image/gif'].includes(file.type)) {
-      portalToast('Choose a JPG, PNG, or GIF image.', 'error'); event.target.value = ''; return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      portalToast('Choose a JPG, PNG, or WebP image.', 'error'); event.target.value = ''; return;
     }
-    if (file.size > 2 * 1024 * 1024) {
-      portalToast('The image must be 2 MB or smaller.', 'error'); event.target.value = ''; return;
+    if (file.size > 5 * 1024 * 1024) {
+      portalToast('The image must be 5 MB or smaller.', 'error'); event.target.value = ''; return;
     }
     const button = $('changePhotoBtn');
     button.disabled = true;
+    let uploadedPublicId = '';
     button.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Uploading…';
     try {
-      const body = new FormData();
-      body.append('file', file);
-      body.append('upload_preset', CLOUDINARY_PRESET);
-      const response = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(CLOUDINARY_CLOUD)}/image/upload`, { method: 'POST', body });
-      const result = await response.json();
-      if (!response.ok || !result.secure_url) throw new Error(result.error?.message || 'Cloudinary upload failed.');
-      await saveAvatarUrl(result.secure_url);
+      const oldPublicId = currentAvatarPublicId;
+      const result = await profileMediaAction('upload_avatar', { file });
+      uploadedPublicId = result.public_id;
+      await saveAvatarUrl(result.secure_url, result.public_id);
       currentAvatarUrl = result.secure_url;
+      currentAvatarPublicId = result.public_id;
+      uploadedPublicId = '';
       renderAvatar(currentAvatarUrl);
+      if (oldPublicId) {
+        try { await profileMediaAction('delete_avatar', { public_id: oldPublicId }); }
+        catch (error) { portalToast('Picture updated, but the previous Cloudinary image could not be deleted: ' + (error.message || error), 'error'); return; }
+      }
       portalToast('Profile picture updated.');
     } catch (error) {
+      if (uploadedPublicId) {
+        try { await profileMediaAction('delete_avatar', { public_id: uploadedPublicId }); } catch { /* keep the upload error */ }
+      }
       portalToast('Unable to upload profile picture: ' + (error.message || error), 'error');
     } finally {
       button.disabled = false;
@@ -887,9 +906,12 @@ html{overflow-x:hidden;max-width:100vw;}
     if (!currentAvatarUrl) return;
     const button = $('removePhotoBtn'); button.disabled = true;
     try {
+      const oldPublicId = currentAvatarPublicId;
       await saveAvatarUrl('');
       currentAvatarUrl = '';
+      currentAvatarPublicId = '';
       renderAvatar('', $('setName').value || 'Student');
+      if (oldPublicId) await profileMediaAction('delete_avatar', { public_id: oldPublicId });
       portalToast('Profile picture removed.');
     } catch (error) {
       portalToast('Unable to remove profile picture: ' + (error.message || error), 'error');

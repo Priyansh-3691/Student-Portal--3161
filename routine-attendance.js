@@ -119,7 +119,7 @@ async function loadPreference() {
   const { data, error } = await supabase.from('student_class_preferences')
     .select('class_id').eq('user_id', state.user.id).maybeSingle();
   if (error) throw error;
-  state.selectedClass = state.classes.find((item) => item.id === data?.class_id) || null;
+  return data?.class_id || null;
 }
 
 async function saveClassPreference(classId) {
@@ -139,8 +139,7 @@ async function saveClassPreference(classId) {
   state.logs = [];
   updateStudentHeader();
   renderCurrentPage();
-  await loadSelectedClassData(classId);
-  await loadDashboardAssignments();
+  await Promise.all([loadSelectedClassData(classId), loadDashboardAssignments()]);
   renderCurrentPage();
 }
 
@@ -617,15 +616,14 @@ async function initialize(page) {
   if (!session) return;
   state.user = session.user;
   try {
-    await loadClassOptions();
-    await loadPreference();
+    const [, preferredClassId] = await Promise.all([loadClassOptions(), loadPreference()]);
+    state.selectedClass = state.classes.find((item) => item.id === preferredClassId) || null;
     if (!state.selectedClass) {
       updateStudentHeader();
       openClassDialog(true);
       return;
     }
-    await loadSelectedClassData();
-    await loadDashboardAssignments();
+    await Promise.all([loadSelectedClassData(), loadDashboardAssignments()]);
     renderCurrentPage();
   } catch (error) {
     console.error(error);

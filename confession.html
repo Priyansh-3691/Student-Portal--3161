@@ -289,7 +289,7 @@
         .feed-area {
             flex: 1;
             overflow-y: auto;
-            padding: 36px 46px;
+            padding: 22px 36px;
             display: flex;
             flex-direction: column;
             align-items: center;
@@ -312,7 +312,7 @@
         }
 
         .page-header {
-            margin-bottom: 32px;
+            margin-bottom: 20px;
             text-align: center;
             opacity: 0;
             transform: translateY(14px);
@@ -356,7 +356,7 @@
             display: flex;
             justify-content: space-between;
             align-items: center;
-            margin-bottom: 20px;
+            margin-bottom: 12px;
             opacity: 0;
             transform: translateY(16px);
             animation: cardIn .6s .1s var(--ease) forwards;
@@ -402,7 +402,7 @@
         .feed-container {
             display: flex;
             flex-direction: column;
-            gap: 20px;
+            gap: 12px;
             padding-bottom: 20px;
         }
 
@@ -410,7 +410,7 @@
         .confession-card {
             background: var(--surface);
             border-radius: 20px;
-            padding: 24px;
+            padding: 16px 18px;
             border: 1px solid var(--border);
             box-shadow: var(--shadow-sm);
             transition: transform .3s, box-shadow .3s;
@@ -428,7 +428,7 @@
             display: flex;
             justify-content: space-between;
             align-items: flex-start;
-            margin-bottom: 14px;
+            margin-bottom: 10px;
         }
 
         .c-author {
@@ -494,10 +494,10 @@
         }
 
         .c-body {
-            font-size: 14.5px;
+            font-size: 14px;
             color: var(--ink);
-            line-height: 1.6;
-            margin-bottom: 16px;
+            line-height: 1.5;
+            margin-bottom: 10px;
         }
 
         .c-body {
@@ -516,11 +516,10 @@
             display: block;
             width: 100%;
             max-width: 100%;
-            height: auto;
-            max-height: 480px;
+            height: min(34vh, 280px);
             object-fit: contain;
             border-radius: 12px;
-            margin-bottom: 16px;
+            margin-bottom: 10px;
             border: 1px solid var(--border);
             background: var(--surface-alt);
         }
@@ -529,12 +528,71 @@
             background: #0b1020;
         }
 
+        .c-image-open {
+            display: block;
+            width: 100%;
+            padding: 0;
+            border: 0;
+            background: transparent;
+            margin-bottom: 10px;
+            cursor: zoom-in;
+        }
+
+        .c-image-open .c-image {
+            margin: 0;
+        }
+
+        .c-image-open:focus-visible {
+            outline: 3px solid var(--blue-light);
+            outline-offset: 3px;
+            border-radius: 12px;
+        }
+
+        .image-viewer[hidden] {
+            display: none;
+        }
+
+        .image-viewer {
+            position: fixed;
+            inset: 0;
+            z-index: 1000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 24px;
+            background: rgba(5, 10, 24, .92);
+            backdrop-filter: blur(8px);
+        }
+
+        .image-viewer img {
+            display: block;
+            max-width: min(96vw, 1500px);
+            max-height: 92svh;
+            object-fit: contain;
+            border-radius: 10px;
+            box-shadow: 0 20px 70px rgba(0, 0, 0, .45);
+        }
+
+        .image-viewer-close {
+            position: absolute;
+            top: max(16px, env(safe-area-inset-top));
+            right: max(16px, env(safe-area-inset-right));
+            width: 44px;
+            height: 44px;
+            border: 1px solid rgba(255, 255, 255, .3);
+            border-radius: 50%;
+            color: #fff;
+            background: rgba(255, 255, 255, .12);
+            font-size: 22px;
+            cursor: pointer;
+        }
+
         .c-footer {
             display: flex;
             justify-content: space-between;
             align-items: center;
             border-top: 1px solid var(--surface-alt);
-            padding-top: 16px;
+            padding-top: 10px;
         }
 
         .action-group {
@@ -558,6 +616,11 @@
 
         .action-btn:hover {
             color: var(--blue);
+        }
+
+        .confession-card.shared-post-focus {
+            outline: 2px solid var(--blue);
+            box-shadow: 0 0 0 5px color-mix(in srgb, var(--blue) 16%, transparent);
         }
 
         .action-btn.upvoted {
@@ -631,6 +694,8 @@
             font-weight: 600;
             margin-right: 6px;
         }
+        .comment-delete-btn { display: block; margin: 8px 0 0 auto; border: 0; padding: 3px 6px; color: #b42318; background: transparent; font: 700 12px 'Inter', sans-serif; cursor: pointer; }
+        .comment-delete-btn:hover { color: var(--danger); background: var(--danger-wash); border-radius: 5px; }
 
         .comment-input-row {
             display: flex;
@@ -916,7 +981,34 @@
             }
 
             .feed-area {
-                padding: 20px 16px;
+                padding: 12px 14px;
+            }
+
+            .page-header {
+                margin-bottom: 14px;
+            }
+
+            .page-header h1 {
+                font-size: 25px;
+            }
+
+            .page-header p {
+                font-size: 12.5px;
+                margin-top: 5px;
+            }
+
+            .feed-container {
+                gap: 10px;
+            }
+
+            .confession-card {
+                padding: 14px;
+                border-radius: 16px;
+            }
+
+            .c-video,
+            .c-image {
+                height: min(28vh, 190px);
             }
 
             .fixed-bottom-bar {
@@ -969,6 +1061,7 @@
             }
         }
     </style>
+  <script type="module" src="./guard-bootstrap.js"></script>
 </head>
 
 <body>
@@ -1005,7 +1098,7 @@
                 <div class="page-header">
                     <div class="eyebrow"><span class="dot"></span> 100% Anonymous</div>
                     <h1>Confessions Wall</h1>
-                    <p>Spill the tea, share a rant, or confess your crush. Nobody will know it's you.</p>
+                    <p>Share posts anonymously and comment on confessions.</p>
                 </div>
 
                 <div class="feed-header">
@@ -1031,7 +1124,7 @@
 
                 <!-- Image Preview Box -->
                 <div class="image-preview-box" id="imagePreviewBox">
-                    <button class="remove-image-btn" onclick="clearImage()"><i class="fas fa-times"></i></button>
+                    <button class="remove-image-btn" type="button"><i class="fas fa-times"></i></button>
                     <img id="imagePreview" src="" alt="Upload Preview"><video id="videoPreview" controls
                         style="display:none;max-height:80px;max-width:180px;border-radius:10px;border:2px solid var(--indigo-light)"></video>
                 </div>
@@ -1047,7 +1140,7 @@
                 <div class="submit-controls">
                     <div class="controls-left">
                         <input type="file" id="fileUpload" accept="image/*,video/*" style="display: none;">
-                        <button class="attach-btn" onclick="document.getElementById('fileUpload').click()"
+                        <button class="attach-btn" type="button"
                             title="Attach Image or Video">
                             <i class="fas fa-image"></i>
                         </button>
@@ -1065,6 +1158,11 @@
             </div>
         </div>
 
+        <div class="image-viewer" id="imageViewer" role="dialog" aria-modal="true" aria-label="Full-size confession image" hidden>
+            <button class="image-viewer-close" id="imageViewerClose" type="button" aria-label="Close image viewer">&times;</button>
+            <img id="imageViewerImage" alt="Full-size confession attachment">
+        </div>
+
     </div>
 
     <script src="ui-feedback.js"></script>
@@ -1073,14 +1171,13 @@
         /*
          SETUP REQUIRED:
          1) Replace SUPABASE_URL and SUPABASE_ANON_KEY below with your project's public values.
-         2) Create an unsigned Cloudinary upload preset; put cloud name + preset below.
+         2) Deploy the authenticated cloudinary-signature Supabase Edge Function.
          3) Run confession_schema.sql in Supabase SQL Editor.
          Never put a Supabase service_role key in browser code.
         */
         const SUPABASE_URL = "https://ixaxvcinbbbqriylqcvi.supabase.co";
         const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Iml4YXh2Y2luYmJicXJpeWxxY3ZpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE4MTI1OTgsImV4cCI6MjEwNzM4ODU5OH0._u3etS_EvChQfFYF3YIeXriB2AM1h7sxCw28FDjZTas";
         const CLOUDINARY_CLOUD_NAME = "jgkwrktm";
-        const CLOUDINARY_UPLOAD_PRESET = "confessions";
 
         const supabaseReady = !!(window.supabase && SUPABASE_URL.startsWith("https://") &&
             SUPABASE_ANON_KEY !== "YOUR_SUPABASE_ANON_KEY");
@@ -1097,7 +1194,11 @@
         let selectedFile = null;
         let currentUser = null;
         let myPostIds = new Set();
+        let myCommentIds = new Set();
+        let myCommentIdsLoaded = false;
         let myLikes = new Set();
+        const voteInteractionIds = new Set();
+        let feedLoadVersion = 0;
         let currentFilter = "latest";
         let currentView = "feed";
         const categoryLabels = {
@@ -1156,29 +1257,34 @@
         }
         async function uploadMedia(file) {
             if (!file) return null;
-            if (!CLOUDINARY_CLOUD_NAME || CLOUDINARY_CLOUD_NAME.startsWith("YOUR_") ||
-                !CLOUDINARY_UPLOAD_PRESET || CLOUDINARY_UPLOAD_PRESET.startsWith("YOUR_")) {
-                throw new Error("Cloudinary setup is incomplete. Configure the cloud name and unsigned upload preset.");
-            }
-            const endpoint = `https://api.cloudinary.com/v1_1/${encodeURIComponent(CLOUDINARY_CLOUD_NAME)}/${file.type.startsWith("video/") ? "video" : "image"}/upload`;
-            const body = new FormData();
-            body.append("file", file);
-            body.append("upload_preset", CLOUDINARY_UPLOAD_PRESET);
-            const response = await fetch(endpoint, { method: "POST", body });
-            const data = await response.json();
-            if (!response.ok) throw new Error(data.error?.message || "Media upload failed.");
+            const { getCloudinaryUploadSignature, uploadSignedCloudinaryFile } = await import("./cloudinary-upload.js");
+            const purposeType = file.type.startsWith("video/") ? "video" : "image";
+            const signature = await getCloudinaryUploadSignature(sb, { purpose: "confession_media", resource_type: purposeType });
+            const data = await uploadSignedCloudinaryFile(signature, file);
             return { url: data.secure_url, type: file.type.startsWith("video/") ? "video" : "image" };
         }
         function showStatus(message, isError = false) {
             const feed = document.getElementById("confessionFeed");
             feed.innerHTML = `<div class="confession-card" style="opacity:1;transform:none"><div class="c-body" style="${isError ? 'color:var(--danger)' : ''}">${escapeHTML(message)}</div></div>`;
         }
+        function idFromRpcRow(row) {
+            if (typeof row !== "object" || row === null) return String(row);
+            return String(row.id ?? row.post_id ?? row.comment_id ?? Object.values(row)[0] ?? "");
+        }
         async function loadMyPostIds() {
             myPostIds = new Set();
             if (!currentUser) return;
             const { data: mine, error } = await sb.rpc("my_confession_ids");
             if (error) throw error;
-            myPostIds = new Set((mine || []).map(String));
+            myPostIds = new Set((mine || []).map(idFromRpcRow).filter(Boolean));
+        }
+        async function loadMyCommentIds() {
+            myCommentIds = new Set();
+            if (!currentUser) return;
+            const { data: mine, error } = await sb.rpc("my_confession_comment_ids");
+            if (error) throw error;
+            myCommentIds = new Set((mine || []).map(idFromRpcRow).filter(Boolean));
+            myCommentIdsLoaded = true;
         }
         async function loadFeed() {
             if (!sb) {
@@ -1188,18 +1294,42 @@
             const { data: { session }, error: authError } = await sb.auth.getSession();
             currentUser = session?.user || null;
             if (authError) console.warn(authError);
+            if (!currentUser) {
+                const loginUrl = new URL('login.html', location.href);
+                loginUrl.searchParams.set('returnTo', location.href);
+                try { window.top.location.replace(loginUrl.href); }
+                catch { location.replace(loginUrl.href); }
+                return;
+            }
+            const feedVersion = ++feedLoadVersion;
             // Apni posts ki ids (delete button sirf inhi par dikhega). Anonymity bani rehti hai:
             // server sirf ids deta hai, kisi aur ko author pata nahi chalta.
             let myPostIdsError = null;
-            try { await loadMyPostIds(); }
-            catch (error) { myPostIdsError = error; console.warn("my_confession_ids:", error.message); }
+            const myPostIdsPromise = loadMyPostIds().catch(error => {
+                myPostIdsError = error;
+                console.warn("my_confession_ids:", error.message);
+            });
+            const votesPromise = Promise.resolve(sb.from("confession_votes").select("post_id"))
+                .catch(error => ({ data: null, error }));
 
             // Public feed stays capped at 100; My Posts fetches every authored ID in
             // small batches so older posts remain reachable even after the feed grows.
             let data = [];
             let error = null;
             const columns = "id,body,tag,avatar_emoji,created_at,upvote_count,comment_count,media_url,media_type";
-            if (currentView === "mine") {
+            const sharedPostId = new URLSearchParams(location.search).get("post");
+            if (sharedPostId) {
+                document.getElementById("feedHeading").textContent = "Shared Confession";
+                const result = await sb.from("public_confessions").select(columns).eq("id", sharedPostId).maybeSingle();
+                error = result.error;
+                if (result.data) data = [result.data];
+                else if (!error) {
+                    const shared = await sb.rpc("get_shared_confession", { p_post_id: sharedPostId });
+                    error = shared.error;
+                    data = (shared.data || []).map(post => ({ ...post, _pending: true }));
+                }
+            } else if (currentView === "mine") {
+                await myPostIdsPromise;
                 if (!currentUser) {
                     document.getElementById("feedHeading").textContent = "My Posts";
                     showStatus("Sign in to view and delete your anonymous posts.");
@@ -1221,8 +1351,16 @@
                 const results = await Promise.all(batches.map(idsBatch => sb.from("public_confessions")
                     .select(columns).in("id", idsBatch).order("created_at", { ascending: false })));
                 error = results.find(result => result.error)?.error || null;
-                data = results.flatMap(result => result.data || [])
-                    .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+                data = results.flatMap(result => result.data || []);
+                const approvedIds = new Set(data.map(post => String(post.id)));
+                const pendingIds = ids.filter(id => !approvedIds.has(String(id)));
+                for (let i = 0; i < pendingIds.length; i += 20) {
+                    const pendingBatch = await Promise.all(pendingIds.slice(i, i + 20).map(id =>
+                        sb.rpc("get_shared_confession", { p_post_id: id })));
+                    error = error || pendingBatch.find(result => result.error)?.error || null;
+                    data.push(...pendingBatch.flatMap(result => (result.data || []).map(post => ({ ...post, _pending: true }))));
+                }
+                data.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
                 document.getElementById("feedHeading").textContent = "My Posts";
             } else {
                 document.getElementById("feedHeading").textContent = "Recent Confessions";
@@ -1236,22 +1374,49 @@
                 showStatus("Could not load confessions: " + error.message, true);
                 return;
             }
-            myLikes = new Set();
-            if (currentUser) {
-                // Vote visibility is controlled by the table's RLS policy. This
-                // deployment does not have a `user_id` column on confession_votes.
-                const { data: votes, error: voteErr } = await sb.from("confession_votes")
-                    .select("post_id");
-                if (voteErr) console.warn("confession_votes:", voteErr.message);
-                else myLikes = new Set((votes || []).map(v => String(v.post_id)));
-            }
+            await myPostIdsPromise;
             const feed = document.getElementById("confessionFeed");
             feed.innerHTML = "";
             if (!data?.length) {
-                showStatus(currentView === "mine" ? "No visible posts here. Your deleted or moderator-hidden posts won't appear." : "No confessions yet. Be the first to share something anonymously!");
+                showStatus(sharedPostId ? "This confession is unavailable or was deleted." : currentView === "mine" ? "No visible posts here. Your deleted or moderator-hidden posts won't appear." : "No confessions yet. Be the first to share something anonymously!");
                 return;
             }
             data.forEach((post, i) => feed.appendChild(renderPost(post, i)));
+            if (currentUser) {
+                // Let posts render while the vote-state request finishes.
+                void votesPromise.then(({ data: votes, error: voteErr }) => {
+                    if (feedVersion !== feedLoadVersion) return;
+                    if (voteErr) { console.warn("confession_votes:", voteErr.message); return; }
+                    myLikes = new Set((votes || []).map(v => String(v.post_id)));
+                    feed.querySelectorAll('[data-action="vote"]').forEach(button => {
+                        const postCard = button.closest('[data-post-id]');
+                        const postId = String(postCard?.dataset.postId || '');
+                        if (!postId || voteInteractionIds.has(postId)) return;
+                        setLiked(button, myLikes.has(postId), Number(button.querySelector('.count')?.textContent) || 0);
+                    });
+                }).catch(error => console.warn("confession_votes:", error?.message || error));
+            }
+            if (sharedPostId) {
+                const card = feed.querySelector(`[data-post-id="${CSS.escape(sharedPostId)}"]`);
+                if (card) {
+                    card.classList.add("shared-post-focus");
+                    card.scrollIntoView({ behavior: "smooth", block: "center" });
+                }
+            }
+        }
+        async function sharePost(postId) {
+            const link = new URL("index.html", location.href);
+            link.searchParams.set("post", postId);
+            link.hash = "confession";
+            try {
+                if (navigator.share) await navigator.share({ title: "Anonymous confession", url: link.href });
+                else if (navigator.clipboard?.writeText) {
+                    await navigator.clipboard.writeText(link.href);
+                    window.alert("Post link copied.");
+                } else window.prompt("Copy this confession link", link.href);
+            } catch (error) {
+                if (error.name !== "AbortError") window.prompt("Copy this confession link", link.href);
+            }
         }
         function timeAgo(value) {
             const seconds = Math.max(0, Math.floor((Date.now() - new Date(value).getTime()) / 1000));
@@ -1266,34 +1431,63 @@
             card.style.animationDelay = `${Math.min(i, 8) * .04}s`;
             const tag = categoryLabels[post.tag] ? post.tag : "tag-funny";
             const isMine = myPostIds.has(String(post.id));
+            const canInteract = !post._pending;
             const mediaUrl = safeConfessionMediaUrl(post.media_url);
             const media = mediaUrl ? (post.media_type === "video"
                 ? `<video class="c-video" src="${escapeHTML(mediaUrl)}" controls preload="metadata"></video>`
-                : `<img class="c-image" src="${escapeHTML(mediaUrl)}" alt="Anonymous attachment" loading="lazy">`) : "";
+                : `<button class="c-image-open" type="button" data-view-image aria-label="Open image full size"><img class="c-image" src="${escapeHTML(mediaUrl)}" alt="Anonymous attachment" loading="lazy"></button>`) : "";
             card.innerHTML = `
     <div class="c-header"><div class="c-author"><div class="anon-avatar">${escapeHTML(post.avatar_emoji || "🎭")}</div>
       <div class="c-author-info"><strong>Anonymous</strong><span>${escapeHTML(timeAgo(post.created_at))}</span></div></div>
       <span class="tag ${tag}">${categoryLabels[tag]}</span></div>
     ${post.body ? `<div class="c-body">${escapeHTML(post.body).replace(/\n/g, "<br>")}</div>` : ""}${media}
     <div class="c-footer"><div class="action-group">
-      <button class="action-btn${myLikes.has(String(post.id)) ? " liked" : ""}" data-action="vote"><i class="${myLikes.has(String(post.id)) ? "fas" : "far"} fa-heart"></i> <span class="count">${Number(post.upvote_count) || 0}</span></button>
-      <button class="action-btn" data-action="comments"><i class="far fa-comment"></i> <span class="c-count">${Number(post.comment_count) || 0}</span></button>
+      ${canInteract ? `<button class="action-btn${myLikes.has(String(post.id)) ? " liked" : ""}" data-action="vote"><i class="${myLikes.has(String(post.id)) ? "fas" : "far"} fa-heart"></i> <span class="count">${Number(post.upvote_count) || 0}</span></button>
+      <button class="action-btn" data-action="comments"><i class="far fa-comment"></i> <span class="c-count">${Number(post.comment_count) || 0}</span></button>` : ""}
+      <button class="action-btn" data-action="share" title="Share post" aria-label="Share post"><i class="fas fa-share-alt"></i></button>
     </div>${isMine
                     ? `<button class="delete-btn" data-action="delete" title="Delete my post" aria-label="Delete my post"><i class="fas fa-trash"></i> Delete</button>`
                     : `<button class="report-btn" data-action="report" title="Report this post" aria-label="Report this post"><i class="fas fa-flag"></i></button>`}</div>
-    <div class="comments-section"><div class="comments-list"></div><div class="comment-input-row">
+    ${canInteract ? `<div class="comments-section"><div class="comments-list"></div><div class="comment-input-row">
       <input type="text" placeholder="Add an anonymous comment..." class="comment-input" maxlength="1000">
       <button class="btn-send-comment" data-action="send-comment" aria-label="Send comment"><i class="fas fa-paper-plane"></i></button>
-    </div></div>`;
+    </div></div>` : ""}`;
             card.dataset.postId = post.id;
-            card.querySelector('[data-action="vote"]').addEventListener("click", () => toggleUpvote(card, post.id));
-            card.querySelector('[data-action="comments"]').addEventListener("click", () => toggleComments(card, post.id));
+            card.querySelector('[data-action="vote"]')?.addEventListener("click", () => toggleUpvote(card, post.id));
+            card.querySelector('[data-action="comments"]')?.addEventListener("click", () => toggleComments(card, post.id));
+            card.querySelector('[data-action="share"]').addEventListener("click", () => sharePost(post.id));
+            card.querySelector('[data-view-image]')?.addEventListener("click", event => openImageViewer(mediaUrl, event.currentTarget.querySelector("img")?.alt || "Confession attachment", event.currentTarget));
             card.querySelector('[data-action="report"]')?.addEventListener("click", () => reportPost(post.id));
             card.querySelector('[data-action="delete"]')?.addEventListener("click", () => deletePost(card, post.id));
-            card.querySelector('[data-action="send-comment"]').addEventListener("click", () => postComment(card, post.id));
-            card.querySelector(".comment-input").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); postComment(card, post.id); } });
+            card.querySelector('[data-action="send-comment"]')?.addEventListener("click", () => postComment(card, post.id));
+            card.querySelector(".comment-input")?.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); postComment(card, post.id); } });
             return card;
         }
+        let imageViewerTrigger = null;
+        function openImageViewer(src, alt, trigger) {
+            const viewer = document.getElementById("imageViewer");
+            const image = document.getElementById("imageViewerImage");
+            imageViewerTrigger = trigger;
+            image.src = src;
+            image.alt = alt;
+            viewer.hidden = false;
+            document.getElementById("imageViewerClose").focus();
+        }
+        function closeImageViewer() {
+            const viewer = document.getElementById("imageViewer");
+            if (viewer.hidden) return;
+            viewer.hidden = true;
+            document.getElementById("imageViewerImage").removeAttribute("src");
+            imageViewerTrigger?.focus();
+            imageViewerTrigger = null;
+        }
+        document.getElementById("imageViewerClose").addEventListener("click", closeImageViewer);
+        document.getElementById("imageViewer").addEventListener("click", event => {
+            if (event.target.id === "imageViewer") closeImageViewer();
+        });
+        document.addEventListener("keydown", event => {
+            if (event.key === "Escape") closeImageViewer();
+        });
         function setLiked(btn, liked, count) {
             btn.classList.toggle("liked", liked);
             const icon = btn.querySelector("i");
@@ -1306,14 +1500,17 @@
             const { data, error } = await sb.from("public_confessions")
                 .select("upvote_count,comment_count").eq("id", postId).maybeSingle();
             if (error || !data) return;
-            card.querySelector(".count").textContent = Number(data.upvote_count) || 0;
-            card.querySelector(".c-count").textContent = Number(data.comment_count) || 0;
+            const upvoteCount = card.querySelector(".count");
+            const commentCount = card.querySelector(".c-count");
+            if (upvoteCount) upvoteCount.textContent = Number(data.upvote_count) || 0;
+            if (commentCount) commentCount.textContent = Number(data.comment_count) || 0;
         }
         async function toggleUpvote(card, postId) {
             if (!sb) return portalToast("Configure Supabase first.", 'error');
             if (!currentUser) return portalToast("Please sign in to vote.", 'error');
             const btn = card.querySelector('[data-action="vote"]');
             const wasLiked = btn.classList.contains("liked");
+            voteInteractionIds.add(String(postId));
             const before = Number(btn.querySelector(".count").textContent) || 0;
             setLiked(btn, !wasLiked, Math.max(0, before + (wasLiked ? -1 : 1)));   // turant dikhao
             btn.disabled = true;
@@ -1335,15 +1532,62 @@
         async function loadComments(card, postId) {
             const list = card.querySelector(".comments-list");
             list.innerHTML = '<div class="comment-item">Loading comments…</div>';
-            const { data, error } = await sb.from("public_confession_comments")
+            const commentsPromise = sb.from("public_confession_comments")
                 .select("id,body,avatar_emoji,created_at").eq("post_id", postId).order("created_at", { ascending: true });
+            let commentsResult;
+            if (!myCommentIdsLoaded && currentUser) {
+                [commentsResult] = await Promise.all([commentsPromise, loadMyCommentIds().catch(error => {
+                    console.warn("my_confession_comment_ids:", error.message);
+                })]);
+            } else commentsResult = await commentsPromise;
+            const { data, error } = commentsResult;
             if (error) { list.innerHTML = `<div class="comment-item">${escapeHTML(error.message)}</div>`; return; }
             list.innerHTML = "";
+            // Match the post-level owner control. The Edge Function also
+            // verifies ownership before deleting any comment.
+            const ownsPost = Boolean(card.querySelector('[data-action="delete"]'));
             (data || []).forEach(comment => {
                 const item = document.createElement("div"); item.className = "comment-item";
+                item.dataset.commentId = String(comment.id);
                 item.innerHTML = `<strong>${escapeHTML(comment.avatar_emoji || "👻")} Anon:</strong> ${escapeHTML(comment.body)}`;
+                if (ownsPost || myCommentIds.has(String(comment.id))) {
+                    const button = document.createElement("button"); button.className = "comment-delete-btn";
+                    button.type = "button"; button.title = "Delete comment"; button.setAttribute("aria-label", "Delete comment");
+                    button.innerHTML = '<i class="fas fa-trash"></i> Delete';
+                    button.addEventListener("click", () => deleteComment(card, postId, comment.id));
+                    item.appendChild(button);
+                }
                 list.appendChild(item);
             });
+        }
+        async function deleteComment(card, postId, commentId) {
+            if (!sb || !currentUser) return portalToast("Please sign in first.", 'error');
+            if (!await portalConfirm("Delete this comment from your confession?", { danger: true, confirmText: 'Delete comment' })) return;
+            const commentItem = card.querySelector(`[data-comment-id="${CSS.escape(String(commentId))}"]`);
+            const list = commentItem?.parentElement;
+            const nextItem = commentItem?.nextSibling;
+            const count = card.querySelector(".c-count");
+            commentItem?.remove();
+            if (count && commentItem) count.textContent = Math.max(0, (Number(count.textContent) || 0) - 1);
+            try {
+                const { data, error } = await sb.functions.invoke("admin-moderation", {
+                    body: { action: "delete_confession_comment", comment_id: String(commentId) }
+                });
+                if (error || data?.error) throw Object.assign(new Error(data?.error || error?.message || "Unknown error"), { context: error?.context });
+                myCommentIds.delete(String(commentId));
+                portalToast("Comment deleted.");
+            } catch (error) {
+                let detail = error?.message || "Unknown error";
+                try {
+                    const response = error?.context;
+                    const payload = response?.clone ? await response.clone().json() : null;
+                    if (payload?.error) detail = payload.error;
+                } catch (_) {}
+                if (commentItem && list?.isConnected) list.insertBefore(commentItem, nextItem?.parentNode === list ? nextItem : null);
+                if (count && commentItem) count.textContent = (Number(count.textContent) || 0) + 1;
+                console.error("Could not delete confession comment:", detail, error);
+                portalToast("Could not delete comment: " + detail, 'error');
+            }
         }
         async function postComment(card, postId) {
             const input = card.querySelector(".comment-input");
@@ -1357,8 +1601,7 @@
             input.value = "";
             const cc = card.querySelector(".c-count");
             cc.textContent = (Number(cc.textContent) || 0) + 1;                    // turant dikhao
-            await loadComments(card, postId);
-            await refreshCounts(card, postId);
+            await Promise.all([loadComments(card, postId), refreshCounts(card, postId)]);
         }
         async function reportPost(postId) {
             if (!sb || !currentUser) return portalToast("Please sign in to report a post.", 'error');
@@ -1371,17 +1614,23 @@
         async function deletePost(card, postId) {
             if (!sb || !currentUser) return portalToast("Please sign in first.", 'error');
             if (!await portalConfirm("This post will be permanently deleted. Continue?", { danger: true, confirmText: 'Delete post' })) return;
-            const btn = card.querySelector('[data-action="delete"]');
-            if (btn) btn.disabled = true;
-            const { error } = await sb.rpc("delete_my_confession", { p_post_id: String(postId) });
-            if (error) {
-                if (btn) btn.disabled = false;
-                return portalToast("Could not delete: " + error.message, 'error');
+            const parent = card.parentElement;
+            const nextCard = card.nextSibling;
+            card.remove();
+            try {
+                const { data, error } = await sb.functions.invoke("admin-moderation", {
+                    body: { action: "delete_my_confession", post_id: String(postId) }
+                });
+                if (error || data?.error) throw new Error(data?.error || error?.message || "Unknown error");
+                myPostIds.delete(String(postId));
+                if (parent && !parent.querySelector('.confession-card')) {
+                    showStatus(currentView === "mine" ? "No visible posts here." : "No confessions yet.");
+                }
+                portalToast("Post deleted.");
+            } catch (error) {
+                if (parent?.isConnected) parent.insertBefore(card, nextCard?.parentNode === parent ? nextCard : null);
+                portalToast("Could not delete: " + (error?.message || "Unknown error"), 'error');
             }
-            card.style.transition = "opacity .25s, transform .25s";
-            card.style.opacity = "0";
-            card.style.transform = "scale(.98)";
-            setTimeout(loadFeed, 250);
         }
         let isPosting = false;
         async function postConfession() {
@@ -1403,6 +1652,8 @@
                 });
                 if (error) throw error;
                 input.value = ""; autoResize(input); clearImage();
+                currentView = "mine";
+                document.querySelectorAll(".filter-btn").forEach(btn => btn.classList.toggle("active", btn.dataset.view === "mine"));
                 document.getElementById("feedArea").scrollTo({ top: 0, behavior: "smooth" });
                 await loadFeed();
             } catch (e) { portalToast("Post failed: " + (e.message || "Unknown error"), 'error'); }
@@ -1422,6 +1673,8 @@
         });
         autoResize(confessionInput);
         document.getElementById("fileUpload").addEventListener("change", previewImage);
+        document.querySelector(".remove-image-btn").addEventListener("click", clearImage);
+        document.querySelector(".attach-btn").addEventListener("click", () => document.getElementById("fileUpload").click());
         document.querySelector(".btn-submit").addEventListener("click", postConfession);
         if (sb) {
             sb.auth.onAuthStateChange((_event, session) => { currentUser = session?.user || null; });

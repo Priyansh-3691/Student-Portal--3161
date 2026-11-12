@@ -1908,6 +1908,7 @@
         #documentViewerFrame { width: 100%; height: 100%; border: 0; background: #f3f4f6; }
         @media (max-width: 600px) { .document-viewer { padding: 0; } .document-viewer-panel { width: 100%; height: 100%; border-radius: 0; } .document-viewer-toolbar { padding: 8px 10px; } }
     </style>
+  <script type="module" src="./guard-bootstrap.js"></script>
 </head>
 
 <body>
@@ -1956,8 +1957,8 @@
                 <p id="profileScope" style="margin-top:6px;color:var(--ink-soft);font-size:13px">Loading your class resources…</p>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">
-                <button class="back-btn" type="button" onclick="openAssignments()"><i class="fas fa-list-check"></i> Assignments</button>
-                <button class="back-btn" type="button" onclick="openNotices()"><i class="fas fa-bullhorn"></i> Notices</button>
+                <button class="back-btn" type="button" data-academic-action="open-assignments"><i class="fas fa-list-check"></i> Assignments</button>
+                <button class="back-btn" type="button" data-academic-action="open-notices"><i class="fas fa-bullhorn"></i> Notices</button>
             </div>
         </div>
 
@@ -1976,7 +1977,7 @@
                                 yet</span><strong id="continuePercent">0%</strong></div>
                     </div>
                 </div>
-                <button class="btn-continue" id="continueButton" onclick="continueLastStudy()"><i
+                <button class="btn-continue" id="continueButton" data-academic-action="continue"><i
                         class="fas fa-play"></i> Continue lecture</button>
             </div>
             <div class="subject-grid" id="subjectGrid"></div>
@@ -1984,13 +1985,13 @@
 
         <!-- VIEW 2: CHAPTER LIST -->
         <section class="view" id="viewChapters">
-            <button class="back-btn" onclick="showView('viewSubjects')"><i class="fas fa-arrow-left"></i> Back to
+            <button class="back-btn" data-academic-action="show-view" data-view="viewSubjects"><i class="fas fa-arrow-left"></i> Back to
                 Subjects</button>
             <div class="chapter-list" id="chapterList"></div>
         </section>
 
         <section class="view" id="viewNotes">
-            <button class="back-btn" onclick="showView('viewSubjects')"><i class="fas fa-arrow-left"></i> Back to Subjects</button>
+            <button class="back-btn" data-academic-action="show-view" data-view="viewSubjects"><i class="fas fa-arrow-left"></i> Back to Subjects</button>
             <div class="assignment-toolbar"><div class="assignment-summary" id="notesSummary">Notes for this subject</div></div>
             <div class="assignment-grid" id="subjectNotesGrid"></div>
             <div class="assignment-empty" id="subjectNotesEmpty" style="display:none"><div class="empty-icon"><i class="fas fa-file-lines"></i></div><h3>No notes uploaded yet</h3><p>Chapter notes added by your academic staff will appear here.</p></div>
@@ -1998,7 +1999,7 @@
 
         <!-- ASSIGNMENTS VIEW -->
         <section class="view" id="viewAssignments">
-            <button class="back-btn" onclick="showView('viewSubjects')"><i class="fas fa-arrow-left"></i> Back to
+            <button class="back-btn" data-academic-action="show-view" data-view="viewSubjects"><i class="fas fa-arrow-left"></i> Back to
                 Subjects</button>
             <div class="assignment-toolbar">
                 <div class="assignment-summary" id="assignmentSummary">Assignments, deadlines and optional solutions
@@ -2017,7 +2018,7 @@
 
         <!-- LAB MANUALS VIEW -->
         <section class="view" id="viewLab">
-            <button class="back-btn" onclick="showView('viewSubjects')"><i class="fas fa-arrow-left"></i> Back to
+            <button class="back-btn" data-academic-action="show-view" data-view="viewSubjects"><i class="fas fa-arrow-left"></i> Back to
                 Subjects</button>
             <div class="assignment-toolbar">
                 <div class="assignment-summary" id="labSummary">Lab manuals and experiments</div>
@@ -2034,7 +2035,7 @@
 
         <!-- PYQ VIEW -->
         <section class="view" id="viewPyqs">
-            <button class="back-btn" onclick="showView('viewSubjects')"><i class="fas fa-arrow-left"></i> Back to
+            <button class="back-btn" data-academic-action="show-view" data-view="viewSubjects"><i class="fas fa-arrow-left"></i> Back to
                 Subjects</button>
             <div class="assignment-toolbar">
                 <div class="assignment-summary" id="pyqSummary">Previous year question papers</div>
@@ -2051,7 +2052,7 @@
 
         <!-- NOTICES VIEW -->
         <section class="view" id="viewNotices">
-            <button class="back-btn" onclick="showView('viewSubjects')"><i class="fas fa-arrow-left"></i> Back to Subjects</button>
+            <button class="back-btn" data-academic-action="show-view" data-view="viewSubjects"><i class="fas fa-arrow-left"></i> Back to Subjects</button>
             <div class="assignment-toolbar"><div class="assignment-summary" id="noticeSummary">Notices for your class</div></div>
             <div class="assignment-grid" id="noticeGrid"></div>
             <div class="assignment-empty" id="noticeEmpty" style="display:none"><div class="empty-icon"><i class="fas fa-bullhorn"></i></div><h3>No notices yet</h3><p>Notices for your branch and year will appear here.</p></div>
@@ -2059,7 +2060,7 @@
 
         <!-- VIEW 3: VIDEO STUDY ROOM -->
         <section class="view" id="viewPlayer">
-            <button class="back-btn" onclick="backToChapters()"><i class="fas fa-arrow-left"></i> Back to
+            <button class="back-btn" data-academic-action="back-to-chapters"><i class="fas fa-arrow-left"></i> Back to
                 Chapters</button>
             <div class="study-room">
                 <div class="video-panel">
@@ -2263,11 +2264,11 @@
                 <span>${s.chapters.filter((c, i) => videoProgress[key + ':' + i] && !completed[key + ':' + i]).length} in progress</span>
             </div>
             <div class="subject-actions">
-                <button class="btn btn-ghost" onclick="openAssignments('${escapeAssignmentAttr(key)}')"><i class="fas fa-file-upload"></i> Assignments</button>
-                <button class="btn btn-ghost" onclick="openSubjectNotes('${escapeAssignmentAttr(key)}')"><i class="fas fa-file-lines"></i> Notes (${s.chapters.filter(c => isRealUrl(c.notes)).length})</button>
-                <button class="btn btn-ghost" onclick="openLabManuals('${escapeAssignmentAttr(key)}')"><i class="fas fa-flask"></i> Lab Manuals</button>
-                <button class="btn btn-ghost wide" onclick="openPyqs('${escapeAssignmentAttr(key)}')"><i class="fas fa-clock-rotate-left"></i> Previous Year Questions (${(s.pyqs || []).length})</button>
-                <button class="btn btn-primary" onclick="openChapters('${escapeAssignmentAttr(key)}')"><i class="fas fa-layer-group"></i> View Chapters</button>
+                <button class="btn btn-ghost" data-academic-action="open-assignments" data-subject-key="${escapeAssignmentAttr(key)}"><i class="fas fa-file-upload"></i> Assignments</button>
+                <button class="btn btn-ghost" data-academic-action="open-subject-notes" data-subject-key="${escapeAssignmentAttr(key)}"><i class="fas fa-file-lines"></i> Notes (${s.chapters.filter(c => isRealUrl(c.notes)).length})</button>
+                <button class="btn btn-ghost" data-academic-action="open-lab-manuals" data-subject-key="${escapeAssignmentAttr(key)}"><i class="fas fa-flask"></i> Lab Manuals</button>
+                <button class="btn btn-ghost wide" data-academic-action="open-pyqs" data-subject-key="${escapeAssignmentAttr(key)}"><i class="fas fa-clock-rotate-left"></i> Previous Year Questions (${(s.pyqs || []).length})</button>
+                <button class="btn btn-primary" data-academic-action="open-chapters" data-subject-key="${escapeAssignmentAttr(key)}"><i class="fas fa-layer-group"></i> View Chapters</button>
             </div>
         </div>
     `).join("");
@@ -2413,7 +2414,7 @@
                 <div class="chapter-progress"><div class="chapter-progress-track"><div class="chapter-progress-fill" style="width:${lectureStatus(key, i).percent}%"></div></div><div class="chapter-progress-label"><span>${completed[key + ':' + i] ? '✓ Fully watched' : (videoProgress[key + ':' + i] && videoProgress[key + ':' + i].seconds > 0 ? 'Watched up to ' + formatTime(videoProgress[key + ':' + i].seconds) : 'Not watched yet')}</span><span>${lectureStatus(key, i).percent}%</span></div></div>
             </div>
             <div class="chapter-actions">
-                ${c.videoUrl ? `<button class="btn btn-watch" onclick="openPlayer('${escapeAssignmentAttr(key)}', ${i})"><i class="fas fa-play"></i> Watch Video</button>` : '<span class="btn btn-ghost disabled"><i class="fas fa-video-slash"></i> No video</span>'}
+                ${c.videoUrl ? `<button class="btn btn-watch" data-academic-action="open-player" data-subject-key="${escapeAssignmentAttr(key)}" data-chapter-index="${i}"><i class="fas fa-play"></i> Watch Video</button>` : '<span class="btn btn-ghost disabled"><i class="fas fa-video-slash"></i> No video</span>'}
                 ${docActionButton(c.notes, 'Notes', 'fa-file-lines', false)}
                 ${docActionButton(c.practice, 'Practice', 'fa-pen', false)}
             </div>
@@ -2766,8 +2767,11 @@
 
         async function loadAcademicData() {
             const meta = authSession.user.user_metadata || {};
-            const { data: profile, error: profileError } = await supabase.from('profiles')
-                .select('full_name,roll_no,branch,year').eq('id', academicUserId).maybeSingle();
+            const [profileResult, subjectResult] = await Promise.all([
+                supabase.from('profiles').select('full_name,roll_no,branch,year').eq('id', academicUserId).maybeSingle(),
+                supabase.from('academic_subjects').select('*').order('name')
+            ]);
+            const { data: profile, error: profileError } = profileResult;
             if (profileError) throw profileError;
             const student = profile || {};
             const branch = student.branch || meta.branch || '';
@@ -2775,7 +2779,6 @@
             document.getElementById('profileScope').textContent = branch && year
                 ? `${branch} · ${year}${meta.semester ? ` · Semester ${meta.semester}` : ''}`
                 : 'Your account needs a branch and year to load personalized academics.';
-            const subjectResult = await supabase.from('academic_subjects').select('*').order('name');
             if (subjectResult.error) throw subjectResult.error;
             const subjectRows = subjectResult.data || [];
             const subjectIds = subjectRows.map(s => s.id);
@@ -2812,6 +2815,24 @@
         }
 
         Object.assign(window, { showView, openAssignments, openSubjectNotes, openNotices, openLabManuals, openPyqs, openChapters, backToChapters, openPlayer, loadChapter, continueLastStudy });
+
+        document.addEventListener('click', event => {
+            const button = event.target instanceof Element ? event.target.closest('[data-academic-action]') : null;
+            if (!button) return;
+            const key = button.dataset.subjectKey;
+            switch (button.dataset.academicAction) {
+                case 'open-assignments': openAssignments(key); break;
+                case 'open-notices': openNotices(); break;
+                case 'continue': continueLastStudy(); break;
+                case 'show-view': showView(button.dataset.view); break;
+                case 'back-to-chapters': backToChapters(); break;
+                case 'open-subject-notes': openSubjectNotes(key); break;
+                case 'open-lab-manuals': openLabManuals(key); break;
+                case 'open-pyqs': openPyqs(key); break;
+                case 'open-chapters': openChapters(key); break;
+                case 'open-player': openPlayer(key, Number(button.dataset.chapterIndex)); break;
+            }
+        });
 
         const viewer = document.getElementById('documentViewer');
         const viewerFrame = document.getElementById('documentViewerFrame');

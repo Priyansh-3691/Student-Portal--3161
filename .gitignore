@@ -1,0 +1,29 @@
+# Local credentials and environment files
+# Environment secrets
+.env
+.env.*
+!.env.*.example
+supabase/.env
+.env
+.env.*
+!.env.example
+!.env.*.example
+supabase/.env
+supabase/.temp/
+supabase/.branches/
+
+# Private keys and service-account credentials
+*.pem
+*.key
+*.p12
+*.pfx
+*service-account*.json
+*service_account*.json
+firebase-adminsdk*.json
+credentials*.json
+*private-key*.json
+*-secrets.json
+*.secret
+
+# Local deployment metadata
+.vercel/

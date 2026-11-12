@@ -189,6 +189,7 @@ html{overflow-x:hidden;max-width:100vw;}
     .mobile-nav-open .menu-toggle{opacity:0;visibility:hidden;pointer-events:none;}
   }
 </style>
+  <script type="module" src="./guard-bootstrap.js"></script>
 </head>
 <body>
 
@@ -226,7 +227,7 @@ html{overflow-x:hidden;max-width:100vw;}
 
 <div class="content-area">
   <div class="loader" id="loader"><div class="spinner"></div></div>
-  <iframe id="contentFrame" title="Portal content"></iframe>
+  <iframe id="contentFrame" title="Portal content" referrerpolicy="strict-origin-when-cross-origin"></iframe>
 </div>
 
 <script>
@@ -327,10 +328,19 @@ html{overflow-x:hidden;max-width:100vw;}
 
   function loadRoute(){
     if (!window.portalAuthReady) return;
-    let route = (window.location.hash || `#${readPortalPreferences().landingPage || 'dashboard'}`).replace('#','');
+    let route = (window.location.hash || `#${readPortalPreferences().landingPage || 'dashboard'}`).slice(1).split('?')[0];
     if(!routes[route]) route = 'dashboard';
     loader.classList.remove('hide');
-    frame.src = routes[route];
+    const routeUrl = new URL(routes[route], window.location.href);
+    if (route === 'elibrary') {
+      const sharedResourceId = new URLSearchParams(window.location.search).get('resource');
+      if (sharedResourceId) routeUrl.searchParams.set('resource', sharedResourceId);
+    }
+    if (route === 'confession') {
+      const sharedPostId = new URLSearchParams(window.location.search).get('post');
+      if (sharedPostId) routeUrl.searchParams.set('post', sharedPostId);
+    }
+    frame.src = routeUrl.href;
     setActive(route);
     closeMobileNav();
   }
@@ -427,11 +437,7 @@ html{overflow-x:hidden;max-width:100vw;}
   if(session){
     let name = session.user.email;
     let roll = 'Signed in';
-    let profile = null;
-    try{
-      const p = await loadProfile();
-      if(p){ profile = p; name = p.full_name || name; roll = p.roll_no || roll; }
-    }catch(e){ /* profile baad me bhi load ho jayegi */ }
+    const profilePromise = loadProfile().catch(() => null);
     document.getElementById('profileName').textContent = name;
     document.getElementById('profileId').textContent = roll;
     const avatar = document.getElementById('avatarLetter');
@@ -442,9 +448,17 @@ html{overflow-x:hidden;max-width:100vw;}
       image.onerror = () => { avatar.textContent = name.trim().charAt(0).toUpperCase() || 'S'; };
       avatar.replaceChildren(image);
     } else avatar.textContent = name.trim().charAt(0).toUpperCase() || 'S';
-    startPortalNotifications(session.user.id, profile, session.user.user_metadata || {});
     window.portalAuthReady = true;
     window.loadPortalRoute();
+    const profile = await profilePromise;
+    if (profile) {
+      name = profile.full_name || name;
+      roll = profile.roll_no || roll;
+      document.getElementById('profileName').textContent = name;
+      document.getElementById('profileId').textContent = roll;
+      if (!avatar.querySelector('img')) avatar.textContent = name.trim().charAt(0).toUpperCase() || 'S';
+    }
+    startPortalNotifications(session.user.id, profile, session.user.user_metadata || {});
   }
 
   document.getElementById('logoutBtn').addEventListener('click', () => {

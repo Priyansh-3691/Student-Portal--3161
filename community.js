@@ -4,8 +4,9 @@ import { getLocalPrivateKey } from './e2ee.js';
 import {
   getConversationKey, encryptPayload, decryptPayload, encryptFile, decryptFile, fromB64, toB64
 } from './chat-crypto.js';
+import { getCloudinaryUploadSignature, uploadSignedCloudinaryFile } from './cloudinary-upload.js';
 import {
-  CLOUDINARY_CLOUD, CLOUDINARY_PRESET,
+  CLOUDINARY_CLOUD, EMERGENCY_CLOUDINARY_CLOUD,
   MAX_FILE_BYTES, PAGE_SIZE, ENABLE_PRESENCE,
   CHAT_ARCHIVE_BATCH_SIZE, CHAT_ARCHIVE_KEEP_RECENT, CHAT_ARCHIVE_AGE_MS
 } from './chat-config.js';
@@ -35,8 +36,16 @@ const sanitizeQ = (q) => q.replace(/[,()%*\\]/g, ' ').trim();
 const IST_MS = 5.5 * 3600 * 1000;
 let pendingResourceShare = '';
 try {
+  const groupInviteToken = new URLSearchParams(location.search).get('group_invite');
+  if (groupInviteToken && /^[0-9a-f]{64}$/i.test(groupInviteToken)) sessionStorage.setItem('mgm_pending_group_invite', groupInviteToken.toLowerCase());
+} catch { /* session storage can be unavailable in private contexts */ }
+try {
   const sharedUrl = new URL(new URLSearchParams(location.search).get('share') || '');
-  if (sharedUrl.origin === location.origin && sharedUrl.pathname.endsWith('/elibrary.html') && sharedUrl.searchParams.has('resource')) {
+  const isSharedElibraryResource = sharedUrl.searchParams.has('resource') && (
+    sharedUrl.pathname.endsWith('/elibrary.html') ||
+    (sharedUrl.pathname.endsWith('/index.html') && sharedUrl.hash === '#elibrary')
+  );
+  if (sharedUrl.origin === location.origin && isSharedElibraryResource) {
     pendingResourceShare = `Shared notes: ${sharedUrl.href}`;
   }
 } catch { /* no valid shared resource link */ }
@@ -51,10 +60,29 @@ function appendTextWithLinks(container, text) {
     const value = trailing ? raw.slice(0, -trailing.length) : raw;
     if (match.index > cursor) container.append(document.createTextNode(text.slice(cursor, match.index)));
     try {
-      const url = new URL(value);
+      let url = new URL(value);
       if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('unsupported protocol');
+      let isElibraryResource = url.searchParams.has('resource') && (
+        url.pathname.endsWith('/elibrary.html') ||
+        (url.pathname.endsWith('/index.html') && url.hash === '#elibrary')
+      );
+      // Upgrade old direct E-Library links to the portal route, which keeps
+      // the main navigation available and returns users to the portal shell.
+      if (url.origin === location.origin && url.pathname.endsWith('/elibrary.html') && url.searchParams.has('resource')) {
+        const portalUrl = new URL('index.html', url);
+        portalUrl.searchParams.set('resource', url.searchParams.get('resource'));
+        portalUrl.hash = 'elibrary';
+        url = portalUrl;
+        isElibraryResource = true;
+      }
       const link = document.createElement('a');
-      link.href = url.href; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = value;
+      link.href = url.href;
+      // Library links must escape the portal's content iframe; otherwise the
+      // portal shell loads inside itself and duplicates the navigation sidebar.
+      // Navigating the top-level tab still preserves normal browser history.
+      link.target = isElibraryResource && url.origin === location.origin ? '_top' : '_blank';
+      if (link.target === '_blank') link.rel = 'noopener noreferrer';
+      link.textContent = value;
       container.append(link, document.createTextNode(trailing));
     } catch { container.append(document.createTextNode(raw)); }
     cursor = match.index + raw.length;
@@ -106,15 +134,62 @@ const S = {
   attachmentDraftConversationId: null,
   readReceiptsSent: new Set(),
   attachmentSending: false,
-  receiptSetupWarned: false
+  receiptSetupWarned: false,
+  typingChannel: null,
+  typingConversationId: null,
+  presenceChannel: null,
+  typingActive: false,
+  typingTimers: new Map(),
+  typingLastSentAt: 0,
+  typingIdleTimer: null,
+  emergencyMode: false
 };
 const cur = () => S.convs.get(S.current);
 const otherIdOf = (row) => (row.user_a === S.me ? row.user_b : row.user_a);
+
+async function emergencyCall(action, extra = {}) {
+  const { data, error } = await supabase.functions.invoke('emergency-chat', { body: { action, ...extra } });
+  if (error) throw error;
+  if (data?.error) throw new Error(data.error);
+  return data;
+}
+function isDatabaseUnavailable(error) {
+  const status = Number(error?.status || error?.statusCode || 0);
+  const code = String(error?.code || '');
+  return status === 429 || status >= 500 || ['53300', '53100', '53200', '57P01', '57P02', '57P03'].includes(code)
+    || error instanceof TypeError || /quota|database.*unavailable|fetch failed|networkerror|timed? ?out|connection refused|database.*paused/i.test(String(error?.message || ''));
+}
+
+function setEmergencyMode(active) {
+  S.emergencyMode = Boolean(active);
+  const banner = $('emergencyBanner');
+  if (banner) banner.hidden = !S.emergencyMode;
+}
+
+async function refreshEmergencyMode() {
+  try {
+    const result = await emergencyCall('health');
+    setEmergencyMode(result.active);
+    if (result.recovered) {
+      S.convs.forEach((conversation) => conversation.messages.forEach((message) => { delete message.emergency; }));
+      if (cur()) void refreshOutgoingReceipts(cur());
+      toast('Supabase restored. Emergency messages are synced.', 'fa-rotate');
+    }
+    return result.active;
+  } catch { return S.emergencyMode; }
+}
+
+async function loadEmergencyMessages(c, before = null) {
+  if (!S.emergencyMode) return [];
+  const result = await emergencyCall('list', { conversation_id: c.id, before });
+  return (result.messages || []).map((message) => ({ ...message, emergency: true }));
+}
 
 function mkConv(row, other, members = []) {
   const iAmA = row.user_a === S.me;
   return {
     id: row.id, isGroup: Boolean(row.is_group), groupName: row.group_name || '',
+    groupAvatarUrl: row.group_avatar_url || '', groupAvatarPublicId: row.group_avatar_public_id || '',
     members, myJoinedAt: members.find((member) => member.id === S.me)?.joined_at || null,
     groupKeyVersion: Number(row.group_key_version) || 1,
     groupKeys: new Map(), groupKeyRaws: new Map(), groupKeyPromises: new Map(),
@@ -140,6 +215,8 @@ function upsertConv(row, profMap, members = []) {
   if (ex) {
     ex.status = row.status; ex.requestedBy = row.requested_by; ex.lastAt = row.last_message_at;
     ex.isGroup = Boolean(row.is_group); ex.groupName = row.group_name || ex.groupName || '';
+    ex.groupAvatarUrl = row.group_avatar_url || '';
+    ex.groupAvatarPublicId = row.group_avatar_public_id || '';
     const nextVersion = Number(row.group_key_version) || 1;
     if (ex.isGroup && ex.groupKeyVersion !== nextVersion) {
       ex.groupKeyVersion = nextVersion;
@@ -182,7 +259,7 @@ function ensureUnlockUI() {
       <h3><span><i class="fas fa-lock" style="cursor:default;color:var(--blue);margin-right:8px"></i>Unlock chat</span>
         <i class="fas fa-xmark" id="unlockClose"></i></h3>
       <p class="modal-subtext" style="margin:-6px 0 14px">
-        No encryption key was found on this device. Enter your Security Keyword. This device stays unlocked until you sign out; each device asks for the keyword once after sign-in.</p>
+        Enter your Security Keyword to unlock chats on this device. It stays unlocked while you remain signed in; signing out removes this device's saved chat key.</p>
       <input type="password" class="modal-input" id="unlockInput" placeholder="Security Keyword" autocomplete="off" name="security-keyword">
       <a href="change_keyword.html" style="display:block;text-align:center;margin-top:10px;color:var(--blue);font-size:12px;text-decoration:none">
         Forgot keyword? Recovery options</a>
@@ -231,6 +308,11 @@ async function doUnlock() {
   const kw = $('unlockInput').value;
   const err = $('unlockErr'), btn = $('unlockBtn');
   if (!kw.trim()) { err.textContent = 'Enter your keyword.'; err.style.display = 'block'; return; }
+  if (!window.isSecureContext || !globalThis.crypto?.subtle) {
+    err.textContent = 'Chat unlock needs a secure connection because encryption runs in your browser. On this computer use http://localhost:3000/index.html#community, or open the portal over HTTPS. A LAN IP over HTTP cannot unlock chats.';
+    err.style.display = 'block';
+    return;
+  }
 
   btn.disabled = true; err.style.display = 'none';
   try {
@@ -268,15 +350,21 @@ async function keyFor(c, requestedVersion = c.groupKeyVersion || 1) {
     if (c.groupKeys.has(version)) return c.groupKeys.get(version);
     if (!c.groupKeyPromises.has(version)) {
       const promise = (async () => {
-        const { data: envelope, error } = await supabase.from('group_key_envelopes')
+        const cacheId = `mgm_chat_group_key_${S.me}_${c.id}_${version}`;
+        let cached = null;
+        try { cached = JSON.parse(localStorage.getItem(cacheId) || 'null'); } catch { cached = null; }
+        const { data: fetchedEnvelope, error } = await supabase.from('group_key_envelopes')
           .select('sender_id,ciphertext,iv,key_version').eq('conversation_id', c.id)
           .eq('user_id', S.me).eq('key_version', version).maybeSingle();
-        if (error) throw error;
+        const envelope = !error && fetchedEnvelope ? fetchedEnvelope : cached?.envelope;
         if (!envelope) throw new Error('GROUP_KEY_MISSING');
-        const { data: sender, error: profileError } = await supabase.from('profiles')
-          .select('public_key').eq('id', envelope.sender_id).single();
-        if (profileError || !sender?.public_key) throw new Error('GROUP_KEY_SENDER_MISSING');
-        const wrappingKey = await getConversationKey(`${c.id}:group`, S.priv, sender.public_key);
+        const { data: sender, error: profileError } = await supabase.from('profiles').select('public_key').eq('id', envelope.sender_id).single();
+        const senderPublicKey = !profileError && sender?.public_key ? sender.public_key : cached?.senderPublicKey;
+        if (!senderPublicKey) throw new Error(error || profileError ? 'GROUP_KEY_UNAVAILABLE' : 'GROUP_KEY_SENDER_MISSING');
+        if (!error && fetchedEnvelope && !profileError && sender?.public_key) {
+          try { localStorage.setItem(cacheId, JSON.stringify({ envelope: fetchedEnvelope, senderPublicKey: sender.public_key })); } catch { /* storage optional */ }
+        }
+        const wrappingKey = await getConversationKey(`${c.id}:group`, S.priv, senderPublicKey);
         const payload = await decryptPayload(wrappingKey, envelope);
         if (payload.t !== 'group-key' || !payload.key) throw new Error('GROUP_KEY_INVALID');
         const raw = fromB64(payload.key);
@@ -339,7 +427,8 @@ async function addMessages(c, rows) {
   try {
   await Promise.all(fresh.map((m) => decryptMsg(c, m)));
   if (fresh.length) {
-    const ownIds = fresh.filter((m) => m.sender_id === S.me && !m.archived).map((m) => m.id);
+    const liveFresh = fresh.filter((m) => !m.emergency);
+    const ownIds = liveFresh.filter((m) => m.sender_id === S.me && !m.archived).map((m) => m.id);
     if (ownIds.length) {
       let receiptRows = [];
       try { receiptRows = await fetchReceiptRows(ownIds); }
@@ -351,8 +440,9 @@ async function addMessages(c, rows) {
       }
       for (const m of fresh) if (ownIds.includes(m.id)) m.receipt = receiptMap.get(m.id) || 'sent';
     }
-    const { data, error } = await supabase.from('message_reactions')
-      .select('message_id,user_id,ciphertext,iv').in('message_id', fresh.map((m) => m.id));
+    const { data, error } = liveFresh.length
+      ? await supabase.from('message_reactions').select('message_id,user_id,ciphertext,iv').in('message_id', liveFresh.map((m) => m.id))
+      : { data: [], error: null };
     if (error) console.error('Message reactions load failed:', error.message);
     const grouped = new Map();
     for (const ciph of data || []) {
@@ -377,7 +467,7 @@ async function addMessages(c, rows) {
 
 async function recordReceived(c, messages, readNow = false) {
   if (!c || !S.me || document.visibilityState !== 'visible') return;
-  const ids = (messages || []).filter((m) => m && m.sender_id !== S.me && !m.archived && !m.deleted_at
+  const ids = (messages || []).filter((m) => m && !m.emergency && m.sender_id !== S.me && !m.archived && !m.deleted_at
     && (!readNow || !S.readReceiptsSent.has(m.id))).map((m) => m.id);
   for (let i = 0; i < ids.length; i += 100) {
     const batch = ids.slice(i, i + 100);
@@ -412,7 +502,7 @@ function updateReceiptTicksInDom(message) {
 
 async function refreshOutgoingReceipts(c) {
   if (!c || !S.me || document.visibilityState !== 'visible') return;
-  const outgoing = c.messages.filter((m) => m.sender_id === S.me && !m.archived);
+  const outgoing = c.messages.filter((m) => !m.emergency && m.sender_id === S.me && !m.archived);
   const ids = outgoing.map((m) => m.id);
   if (!ids.length) return;
   let data;
@@ -457,10 +547,25 @@ function previewOf(m) {
 }
 
 /* ====================== load data ====================== */
-async function loadConversations() {
+async function loadConversations(quiet = false) {
   const { data: rows, error } = await supabase.from('conversations')
     .select('*').order('last_message_at', { ascending: false });
-  if (error) { toast('Unable to load chats: ' + error.message, 'fa-triangle-exclamation'); return; }
+  if (error) {
+    let cached;
+    try { cached = JSON.parse(localStorage.getItem(`mgm_chat_conversations_${S.me}`) || 'null'); } catch { cached = null; }
+    if (cached?.rows?.length && Date.now() - cached.savedAt < 7 * 86400000) {
+      const profs = new Map(cached.profiles.map((profile) => [profile.id, profile]));
+      const byGroup = new Map();
+      for (const member of cached.members || []) {
+        if (!byGroup.has(member.conversation_id)) byGroup.set(member.conversation_id, []);
+        byGroup.get(member.conversation_id).push({ ...(profs.get(member.user_id) || { id: member.user_id, full_name: 'Unknown member' }), role: member.role, joined_at: member.joined_at });
+      }
+      cached.rows.forEach((row) => upsertConv(row, profs, byGroup.get(row.id) || []));
+      return;
+    }
+    if (!quiet) toast('Unable to load chats: ' + error.message, 'fa-triangle-exclamation');
+    return;
+  }
   const directIds = rows.filter((r) => !r.is_group).map(otherIdOf);
   const groupIds = rows.filter((r) => r.is_group).map((r) => r.id);
   let memberRows = [];
@@ -480,6 +585,30 @@ async function loadConversations() {
     });
   }
   rows.forEach((r) => upsertConv(r, profs, byGroup.get(r.id) || []));
+  try {
+    localStorage.setItem(`mgm_chat_conversations_${S.me}`, JSON.stringify({
+      savedAt: Date.now(), rows, members: memberRows,
+      profiles: [...profs.values()]
+    }));
+  } catch { /* browser storage may be disabled or full */ }
+}
+
+let conversationSyncInFlight = false;
+async function syncConversationList() {
+  if (conversationSyncInFlight || document.visibilityState !== 'visible') return;
+  conversationSyncInFlight = true;
+  try {
+    await loadConversations(true);
+    renderLists();
+    const c = cur();
+    if (c?.isGroup) {
+      $('hdrStatus').textContent = `Group - ${c.members.length} members`;
+      if ($('membersModal').classList.contains('show')) {
+        renderGroupMemberRows(c);
+        renderGroupPicture(c);
+      }
+    }
+  } finally { conversationSyncInFlight = false; }
 }
 
 // Chat list ke snippets ke liye recent messages ek hi query me
@@ -507,8 +636,18 @@ async function loadInitial(c) {
   if (c.clearedBefore) q = q.gt('created_at', c.clearedBefore);
   if (c.isGroup && c.myJoinedAt) q = q.gte('created_at', c.myJoinedAt);
   const { data, error } = await q;
-  if (error) { c.loading = false; throw error; }
-  const rows = (data || []).reverse();
+  let rows = (data || []).reverse();
+  if (error) {
+    if (!isDatabaseUnavailable(error)) { c.loading = false; throw error; }
+    setEmergencyMode(true);
+    rows = await loadEmergencyMessages(c);
+    if (!rows.length) { c.loading = false; throw error; }
+    c.archiveDone = true;
+  } else if (S.emergencyMode) {
+    rows = [...rows, ...await loadEmergencyMessages(c)];
+    rows = [...new Map(rows.map((message) => [message.id, message])).values()]
+      .sort((a, b) => new Date(a.created_at) - new Date(b.created_at)).slice(-PAGE_SIZE);
+  }
   if (rows.length) c.oldestLive = rows[0].created_at;
   c.liveExhausted = rows.length < PAGE_SIZE;
   await addMessages(c, rows);
@@ -560,8 +699,19 @@ async function loadOlder(c) {
       if (c.clearedBefore) q = q.gt('created_at', c.clearedBefore);
       if (c.isGroup && c.myJoinedAt) q = q.gte('created_at', c.myJoinedAt);
       const { data, error } = await q;
-      if (error) throw error;
-      const rows = (data || []).reverse();
+      let rows = (data || []).reverse();
+      if (error) {
+        if (!isDatabaseUnavailable(error)) throw error;
+        setEmergencyMode(true);
+        rows = await loadEmergencyMessages(c, c.oldestLive);
+        if (!rows.length) throw error;
+        c.liveExhausted = rows.length < PAGE_SIZE;
+        c.archiveDone = true;
+      } else if (S.emergencyMode) {
+        rows = [...rows, ...await loadEmergencyMessages(c, c.oldestLive)];
+        rows = [...new Map(rows.map((message) => [message.id, message])).values()]
+          .sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+      }
       if (rows.length) c.oldestLive = rows[0].created_at;
       if (rows.length < PAGE_SIZE) c.liveExhausted = true;
       added = await addMessages(c, rows);
@@ -598,7 +748,7 @@ function chatItemEl(c, isReq) {
   el.dataset.sub = subtitle;
   if (c.isGroup) {
     el.innerHTML = `
-      <div class="chat-avatar"><div class="av ${colorFor(c.id)}"><i class="fas fa-users"></i></div></div>
+      <div class="chat-avatar"><div class="av ${colorFor(c.id)}"><i class="fas fa-users"></i>${isTrustedCloudinaryUrl(c.groupAvatarUrl, 'image') ? `<img src="${esc(c.groupAvatarUrl)}" alt="" onerror="this.remove()">` : ''}</div></div>
       <div class="chat-meta"><div class="row-top"><span class="name">${esc(title)}</span><span class="time">${c.preview ? fmtTime(c.lastAt) : ''}</span></div>
       <div class="snippet">${!S.priv ? '' : (c.preview ? esc(c.preview) : esc(subtitle))}</div></div>
       ${c.unread ? `<div class="unread-badge">${c.unread}</div>` : ''}`;
@@ -689,7 +839,9 @@ function renderChatWindow() {
   $('hdrName').textContent = conversationTitle;
   $('hdrAvatar').textContent = c.isGroup ? '' : initialsOf(c.other.full_name);
   $('hdrAvatar').className = 'av ' + colorFor(c.isGroup ? c.id : c.other.id);
-  $('hdrAvatar').innerHTML = c.isGroup ? '<i class="fas fa-users"></i>' : esc(initialsOf(c.other.full_name));
+  $('hdrAvatar').innerHTML = c.isGroup
+    ? `<i class="fas fa-users"></i>${isTrustedCloudinaryUrl(c.groupAvatarUrl, 'image') ? `<img src="${esc(c.groupAvatarUrl)}" alt="" onerror="this.remove()">` : ''}`
+    : esc(initialsOf(c.other.full_name));
 
   const incomingReq = !c.isGroup && c.status === 'pending' && c.requestedBy !== S.me;
   const blocked = !c.isGroup && S.blocked.has(c.other.id);
@@ -1152,7 +1304,7 @@ async function refreshReactions(c, m) {
       m.reactions.push({ ...ciph, emoji: decoded.emoji });
     } catch (e) { console.error('Reaction decrypt failed:', e.message); }
   }
-  if (S.current === c.id) renderMessages(c, 'stay');
+  if (S.current === c.id) updateMessageRow(c, m);
 }
 
 let pendingMessageEdit = null;
@@ -1182,7 +1334,7 @@ async function saveEditedMessage() {
     if (c.messages.at(-1)?.id === m.id) c.preview = previewOf(m);
     $('messageEditModal').classList.remove('show');
     pendingMessageEdit = null;
-    if (S.current === c.id) renderMessages(c, 'stay');
+    if (S.current === c.id) updateMessageRow(c, m);
     renderLists(); toast('Message edited');
   } catch (e) { toast('Unable to edit message: ' + e.message, 'fa-triangle-exclamation'); }
   finally { $('messageEditSave').disabled = false; }
@@ -1211,7 +1363,7 @@ async function confirmDeleteMessage() {
     $('messageDeleteModal').classList.remove('show');
     pendingMessageDelete = null;
     if (c.messages.at(-1)?.id === m.id) c.preview = previewOf(m);
-    if (S.current === c.id) renderMessages(c, 'stay');
+    if (S.current === c.id) updateMessageRow(c, m);
     renderLists(); toast('Message unsent for everyone', 'fa-trash-can');
   } catch (e) { toast('Unable to delete message: ' + e.message, 'fa-triangle-exclamation'); }
   finally { $('messageDeleteConfirm').disabled = false; }
@@ -1323,10 +1475,10 @@ function renderMessages(c, mode = 'bottom') {
     : Math.min(prevTop, Math.max(0, area.scrollHeight - area.clientHeight));
 }
 
-function appendOptimisticMessage(c, message) {
+function appendMessageToCurrent(c, message, scrollToBottom = true) {
   if (S.current !== c.id) return;
   if (c.messages.at(-1) !== message) {
-    renderMessages(c, 'bottom');
+    renderMessages(c, scrollToBottom ? 'bottom' : 'stay');
     return;
   }
   const area = $('messagesArea');
@@ -1343,7 +1495,23 @@ function appendOptimisticMessage(c, message) {
     area.appendChild(divider);
   }
   area.appendChild(msgRow(message));
-  area.scrollTop = area.scrollHeight;
+  if (scrollToBottom) area.scrollTop = area.scrollHeight;
+}
+
+function appendOptimisticMessage(c, message) {
+  appendMessageToCurrent(c, message, true);
+}
+
+function updateMessageRow(c, message) {
+  if (S.current !== c.id) return;
+  const area = $('messagesArea');
+  const oldRow = [...area.querySelectorAll('.msg-row[data-message-id]')]
+    .find((row) => row.dataset.messageId === message.id);
+  if (!oldRow) { renderMessages(c, 'stay'); return; }
+  const nearBottom = area.scrollHeight - area.scrollTop - area.clientHeight < 120;
+  const top = area.scrollTop;
+  oldRow.replaceWith(msgRow(message));
+  area.scrollTop = nearBottom ? area.scrollHeight : top;
 }
 
 function reconcilePendingMessage(c, pending, saved) {
@@ -1418,6 +1586,92 @@ function openMobilePane() {
 }
 const closeMobilePane = () => document.querySelector('.chat-app').classList.remove('mobile-chat-open');
 
+function renderTypingIndicator() {
+  const c = cur();
+  const users = [...S.typingTimers.keys()].filter((id) => id !== S.me);
+  const names = users.map((id) => c?.isGroup
+    ? c.members.find((member) => member.id === id)?.full_name || 'Someone'
+    : c?.other?.id === id ? c.other.full_name : '');
+  const visibleNames = names.filter(Boolean);
+  const indicator = $('typingIndicator');
+  if (!indicator) return;
+  indicator.textContent = !visibleNames.length ? '' : c?.isGroup
+    ? (visibleNames.length === 1
+      ? `${visibleNames[0]} is typing…`
+      : `${visibleNames.slice(0, 2).join(', ')}${visibleNames.length > 2 ? ` and ${visibleNames.length - 2} more` : ''} are typing…`)
+    : `${visibleNames[0]} is typing…`;
+  indicator.hidden = !visibleNames.length;
+}
+
+function setRemoteTyping(userId, isTyping) {
+  if (!userId || userId === S.me) return;
+  clearTimeout(S.typingTimers.get(userId));
+  if (!isTyping) S.typingTimers.delete(userId);
+  else S.typingTimers.set(userId, setTimeout(() => {
+    S.typingTimers.delete(userId);
+    renderTypingIndicator();
+  }, 3500));
+  renderTypingIndicator();
+}
+
+async function switchTypingChannel(conversationId) {
+  if (S.typingConversationId === conversationId) return;
+  const previous = S.typingChannel;
+  S.typingChannel = null;
+  S.typingConversationId = conversationId;
+  S.typingTimers.forEach(clearTimeout);
+  S.typingTimers.clear();
+  renderTypingIndicator();
+  if (previous) await supabase.removeChannel(previous);
+  if (!conversationId || S.typingConversationId !== conversationId) return;
+  const channel = supabase.channel(`chat-typing:${conversationId}`, { config: { broadcast: { self: false } } });
+  channel.on('broadcast', { event: 'typing' }, ({ payload }) => {
+    if (S.typingConversationId === conversationId) setRemoteTyping(payload?.userId, Boolean(payload?.typing));
+  }).subscribe();
+  S.typingChannel = channel;
+}
+
+function broadcastTyping(typing) {
+  S.typingActive = typing;
+  const presence = S.presenceChannel;
+  if (presence?.state === 'joined') {
+    void presence.track({
+      at: Date.now(),
+      typing,
+      typingConversationId: typing ? S.current : null
+    }).catch((error) => console.warn('Typing presence update failed:', error.message));
+  }
+  const channel = S.typingChannel;
+  if (!channel || channel.state !== 'joined') return;
+  void channel.send({ type: 'broadcast', event: 'typing', payload: { userId: S.me, typing } });
+}
+
+function syncTypingFromPresence(presenceState) {
+  const activeUsers = new Set();
+  for (const [userId, metas] of Object.entries(presenceState || {})) {
+    if (userId === S.me) continue;
+    const isTypingHere = (Array.isArray(metas) ? metas : [metas]).some((meta) =>
+      meta?.typing && meta.typingConversationId === S.current && Date.now() - Number(meta.at || 0) < 5000
+    );
+    if (isTypingHere) activeUsers.add(userId);
+  }
+  for (const userId of [...S.typingTimers.keys()]) {
+    if (!activeUsers.has(userId)) setRemoteTyping(userId, false);
+  }
+  for (const userId of activeUsers) setRemoteTyping(userId, true);
+}
+
+function noteComposerTyping() {
+  if (!cur()) return;
+  const now = Date.now();
+  if (now - S.typingLastSentAt > 900) {
+    broadcastTyping(true);
+    S.typingLastSentAt = now;
+  }
+  clearTimeout(S.typingIdleTimer);
+  S.typingIdleTimer = setTimeout(() => broadcastTyping(false), 1800);
+}
+
 async function openConv(id) {
   const c = S.convs.get(id);
   if (!c) return;
@@ -1428,6 +1682,7 @@ async function openConv(id) {
   if (S.attachmentDraft.length && S.attachmentDraftConversationId !== id) clearAttachmentDraft();
   if (S.replyTarget?.conversationId !== id) clearReplyTarget();
   S.current = id;
+  void switchTypingChannel(id);
   c.unread = 0;
   renderLists();
   renderChatWindow();
@@ -1454,6 +1709,7 @@ async function openConv(id) {
   // Refresh receipt ticks in place so the message list and scroll position stay put.
   await refreshOutgoingReceipts(c);
   fillIfShort(c);
+  void catchUpCurrentConversation();
 }
 
 /* ====================== sending ====================== */
@@ -1533,7 +1789,7 @@ function sendErrorMessage(e) {
   return 'Message could not be sent: ' + (e?.message || 'Unknown error');
 }
 
-async function sendPayload(c, payload, optimisticMessage = null) {
+async function sendPayload(c, payload, optimisticMessage = null, onEmergency = null) {
   const keyVersion = c.isGroup ? c.groupKeyVersion : null;
   const key = await keyFor(c, keyVersion || undefined);
   const { ciphertext, iv } = await encryptPayload(key, payload);
@@ -1544,9 +1800,23 @@ async function sendPayload(c, payload, optimisticMessage = null) {
   }
   const messageRow = { conversation_id: c.id, sender_id: S.me, ciphertext, iv };
   if (c.isGroup) messageRow.group_key_version = keyVersion;
-  const { data, error } = await supabase.from('messages')
-    .insert(messageRow).select().single();
-  if (error) throw error;
+  let { data, error } = await supabase.from('messages').insert(messageRow).select().single();
+  if (error) {
+    if (!isDatabaseUnavailable(error)) throw error;
+    setEmergencyMode(true);
+    if (onEmergency) await onEmergency();
+    const saved = await emergencyCall('send', { message: { ...messageRow, created_at: new Date().toISOString() } });
+    data = saved.message;
+    data.emergency = true;
+  }
+  if (!data.emergency && payload?.t === 'file' && payload.file?.public_id && payload.file?.resource_type === 'raw') {
+    const { error: registryError } = await supabase.rpc('register_chat_media_asset', {
+      p_message_id: data.id,
+      p_conversation_id: c.id,
+      p_public_id: payload.file.public_id
+    });
+    if (registryError) console.error('Chat file retention registration failed:', registryError.message);
+  }
   data._p = payload;                       // already plain hai, dobara decrypt nahi
   let reconciled = false;
   if (optimisticMessage && c.messages.includes(optimisticMessage)) {
@@ -1607,36 +1877,23 @@ async function sendText() {
   }
 }
 
-async function uploadToCloudinary(blob) {
-  const fd = new FormData();
+async function uploadToCloudinary(blob, conversationId, forceEmergency = false) {
+  const emergency = forceEmergency || S.emergencyMode;
+  const signature = emergency
+    ? await emergencyCall('sign_attachment_upload', { conversation_id: conversationId })
+    : await getCloudinaryUploadSignature(supabase, { purpose: 'chat_attachment', conversation_id: conversationId });
   // Cloudinary blocks .bin extensions; ciphertext is stored as an opaque raw .dat asset.
-  fd.append('file', blob, 'enc.dat');
-  fd.append('upload_preset', CLOUDINARY_PRESET);
-  const r = await fetch(`https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD}/raw/upload`, { method: 'POST', body: fd });
-  if (!r.ok) {
-    const body = await r.text();
-    let detail = r.headers.get('X-Cld-Error') || '';
-    try { detail ||= JSON.parse(body)?.error?.message || ''; } catch { /* response may not be JSON */ }
-    throw new Error('Cloudinary upload fail (' + r.status + ')' + (detail ? ': ' + detail : ''));
+  const result = await uploadSignedCloudinaryFile(signature, blob, { filename: 'enc.dat' });
+  if (!result.secure_url || !result.public_id || result.resource_type !== 'raw') {
+    throw new Error('Cloudinary did not return valid chat-file metadata.');
   }
-  return (await r.json()).secure_url;
+  return { url: result.secure_url, public_id: result.public_id, resource_type: result.resource_type, cloud: signature.cloud_name };
 }
 
-async function uploadArchiveToCloudinary(messages) {
+async function uploadArchiveToCloudinary(messages, conversationId) {
   const archive = new Blob([JSON.stringify({ messages })], { type: 'application/json' });
-  const fd = new FormData();
-  fd.append('file', archive, `chat-archive-${Date.now()}.json`);
-  fd.append('upload_preset', CLOUDINARY_PRESET);
-  const response = await fetch(`https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD}/raw/upload`, {
-    method: 'POST', body: fd
-  });
-  if (!response.ok) {
-    const body = await response.text();
-    let detail = response.headers.get('X-Cld-Error') || '';
-    try { detail ||= JSON.parse(body)?.error?.message || ''; } catch { /* response may not be JSON */ }
-    throw new Error('Chat archive upload failed (' + response.status + ')' + (detail ? ': ' + detail : ''));
-  }
-  const result = await response.json();
+  const signature = await getCloudinaryUploadSignature(supabase, { purpose: 'chat_archive', conversation_id: conversationId });
+  const result = await uploadSignedCloudinaryFile(signature, archive, { filename: `chat-archive-${Date.now()}.json` });
   if (!result.secure_url) throw new Error('Cloudinary did not return a secure archive URL.');
   return result.secure_url;
 }
@@ -1669,7 +1926,7 @@ async function archiveOverflow(c) {
 
       // Preserve a small live window; never delete until Cloudinary has accepted
       // the archive and Supabase has committed its index row.
-      const url = await uploadArchiveToCloudinary(messages);
+      const url = await uploadArchiveToCloudinary(messages, c.id);
       const { data: archiveResult, error: archiveError } = await supabase.functions.invoke('archive-chat', {
         body: {
           p_conversation_id: c.id,
@@ -1716,6 +1973,7 @@ async function sendAttachment(file, conversation = cur(), replyTo = undefined, c
   if (!CLOUDINARY_CLOUD || CLOUDINARY_CLOUD.startsWith('YOUR')) {
     toast('Add your Cloudinary credentials to chat-config.js.', 'fa-triangle-exclamation'); return false;
   }
+  await refreshEmergencyMode();
   const messageReply = replyTo === undefined ? replyDescriptorFor(c) : replyTo;
   const pending = {
     id: `upload-${Date.now()}-${Math.random().toString(36).slice(2)}`,
@@ -1731,11 +1989,22 @@ async function sendAttachment(file, conversation = cur(), replyTo = undefined, c
     const enc = await encryptFile(file);
     pending.status = 'Uploading...';
     if (S.current === c.id) renderMessages(c, 'bottom');
-    const url = await uploadToCloudinary(enc.blob);
-    await sendPayload(c, {
+    const uploaded = await uploadToCloudinary(enc.blob, c.id);
+    const payload = {
       t: 'file', text: caption,
-      file: { url, key: enc.key, iv: enc.iv, name: file.name, size: file.size, mime: file.type },
+      file: {
+        url: uploaded.url, public_id: uploaded.public_id, resource_type: uploaded.resource_type,
+        cloud: uploaded.cloud, key: enc.key, iv: enc.iv, name: file.name, size: file.size, mime: file.type
+      },
       ...(messageReply ? { replyTo: messageReply } : {})
+    };
+    await sendPayload(c, payload, null, async () => {
+      if (payload.file.cloud !== EMERGENCY_CLOUDINARY_CLOUD) {
+        const backup = await uploadToCloudinary(enc.blob, c.id, true);
+        payload.file.url = backup.url;
+        payload.file.public_id = backup.public_id;
+        payload.file.cloud = backup.cloud;
+      }
     });
     toast(`${file.name} sent.`);
     return true;
@@ -1885,6 +2154,8 @@ async function sendAttachments() {
 
 async function sendComposer() {
   if (S.attachmentSending) return;
+  clearTimeout(S.typingIdleTimer);
+  broadcastTyping(false);
   if (S.attachmentDraft.length) return sendAttachments();
   return sendText();
 }
@@ -1894,14 +2165,20 @@ async function onConvChange(row, isInsert) {
   let members = [];
   let profs;
   if (row.is_group) {
-    const { data: rows, error } = await supabase.from('group_members')
-      .select('conversation_id,user_id,role,joined_at').eq('conversation_id', row.id);
-    if (error || !rows?.some((member) => member.user_id === S.me)) return;
-    profs = await fetchProfiles(rows.map((member) => member.user_id));
-    members = rows.map((member) => ({
-      ...(profs.get(member.user_id) || { id: member.user_id, full_name: 'Unknown member' }),
-      role: member.role, joined_at: member.joined_at
-    }));
+    const existing = S.convs.get(row.id);
+    if (existing?.isGroup) {
+      members = existing.members;
+      profs = new Map();
+    } else {
+      const { data: rows, error } = await supabase.from('group_members')
+        .select('conversation_id,user_id,role,joined_at').eq('conversation_id', row.id);
+      if (error || !rows?.some((member) => member.user_id === S.me)) return;
+      profs = await fetchProfiles(rows.map((member) => member.user_id));
+      members = rows.map((member) => ({
+        ...(profs.get(member.user_id) || { id: member.user_id, full_name: 'Unknown member' }),
+        role: member.role, joined_at: member.joined_at
+      }));
+    }
   } else {
     if (row.user_a !== S.me && row.user_b !== S.me) return;
     const known = S.convs.has(row.id);
@@ -1947,14 +2224,14 @@ async function onNewMessage(m) {
       const area = $('messagesArea');
       const nearBottom = document.activeElement === $('msgInput')
         || area.scrollHeight - area.scrollTop - area.clientHeight < 140;
-      renderMessages(c, nearBottom ? 'bottom' : 'stay');
+      appendMessageToCurrent(c, m, nearBottom);
       await recordReceived(c, [m], nearBottom);
     } else {
       await recordReceived(c, [m], false);
       c.unread++;
     }
   } else if (S.current === c.id) {
-    renderMessages(c, 'bottom');
+    appendMessageToCurrent(c, m, true);
   }
   void archiveOverflow(c);
   renderLists();
@@ -1970,7 +2247,7 @@ async function onMessageUpdate(m) {
   await decryptMsg(c, m);
   c.messages[idx] = m;
   if (c.messages.at(-1)?.id === m.id) c.preview = previewOf(m);
-  if (S.current === c.id) renderMessages(c, 'stay');
+  if (S.current === c.id) updateMessageRow(c, m);
   renderLists();
 }
 
@@ -1992,6 +2269,23 @@ function markCurrentRead() {
   }
 }
 
+async function catchUpCurrentConversation() {
+  const c = cur();
+  if (!c?.loaded || !S.priv) return;
+  let cursor = c.messages.at(-1)?.created_at || c.lastAt || null;
+  for (let page = 0; page < 5; page++) {
+    let query = supabase.from('messages').select('*').eq('conversation_id', c.id)
+      .order('created_at', { ascending: true }).limit(PAGE_SIZE);
+    if (cursor) query = query.gt('created_at', cursor);
+    const { data, error } = await query;
+    if (error) { console.warn('Realtime catch-up failed:', error.message); return; }
+    if (!data?.length) return;
+    for (const row of data) await onNewMessage(row);
+    cursor = data.at(-1).created_at;
+    if (data.length < PAGE_SIZE) return;
+  }
+}
+
 function subscribeRealtime() {
   supabase.channel('chat-db')
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, (p) => onNewMessage(p.new))
@@ -2002,15 +2296,30 @@ function subscribeRealtime() {
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'conversations' }, (p) => onConvChange(p.new, false))
     .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'conversations' }, onConversationDelete)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'group_members' }, onGroupMembersChange)
-    .subscribe();
+    .subscribe((status, error) => {
+      if (status === 'SUBSCRIBED') {
+        void catchUpCurrentConversation();
+        void syncConversationList();
+      }
+      else if (error || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+        console.warn('Chat realtime connection status:', status, error?.message || '');
+      }
+    });
 
   if (ENABLE_PRESENCE) {
     const ch = supabase.channel('portal-presence', { config: { presence: { key: S.me } } });
+    S.presenceChannel = ch;
     ch.on('presence', { event: 'sync' }, () => {
       S.online = new Set(Object.keys(ch.presenceState()));
+      syncTypingFromPresence(ch.presenceState());
       renderListsSoon();
       if (S.current) renderChatWindow();
-    }).subscribe(async (st) => { if (st === 'SUBSCRIBED') await ch.track({ at: Date.now() }); });
+    }).subscribe(async (st) => {
+      if (st === 'SUBSCRIBED') {
+        await ch.track({ at: Date.now(), typing: false, typingConversationId: null });
+        if (S.typingActive && $('msgInput')?.value) broadcastTyping(true);
+      }
+    });
   }
 }
 
@@ -2054,6 +2363,28 @@ async function clearChat(c) {
   renderMessages(c, 'bottom');
   renderLists();
   toast('Chat cleared', 'fa-trash-can');
+}
+
+async function exportChat(c) {
+  if (!c) return;
+  while ((!c.liveExhausted || !c.archiveDone) && !c.loading) {
+    const added = await loadOlder(c);
+    if (!added) break;
+  }
+  const messages = c.messages.map((message) => ({
+    time: message.created_at,
+    sender: message.sender_id === S.me ? 'You' : (c.isGroup ? c.members.find((member) => member.id === message.sender_id)?.full_name : c.other.full_name) || 'Member',
+    text: message._p?.text || '',
+    attachment: message._p?.file ? { name: message._p.file.name, mime: message._p.file.mime, size: message._p.file.size } : null,
+    temporaryBackup: Boolean(message.emergency)
+  }));
+  const file = new Blob([JSON.stringify({ conversation: c.isGroup ? c.groupName : c.other.full_name, exportedAt: new Date().toISOString(), messages }, null, 2)], { type: 'application/json' });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(file);
+  link.download = `chat-export-${new Date().toISOString().slice(0, 10)}.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  toast(`Exported ${messages.length} messages to this device.`, 'fa-download');
 }
 
 async function reportChat(c) {
@@ -2191,6 +2522,91 @@ function groupAdmin(c) {
   return Boolean(c?.isGroup && c.members.some((member) => member.id === S.me && member.role === 'admin'));
 }
 
+const hexOf = (bytes) => [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+async function sha256Hex(value) {
+  return hexOf(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))));
+}
+
+async function createGroupInvite(c = cur()) {
+  if (!c?.isGroup || !c.members.some((member) => member.id === S.me)) return;
+  const button = $('createGroupInviteButton');
+  button.disabled = true;
+  try {
+    const token = hexOf(crypto.getRandomValues(new Uint8Array(32)));
+    const { error } = await supabase.rpc('create_group_invite', {
+      p_conversation_id: c.id, p_token_hash: await sha256Hex(token)
+    });
+    if (error) throw error;
+    const link = new URL('community.html', location.href);
+    link.searchParams.set('group_invite', token);
+    $('groupInviteUrl').value = link.href;
+    $('groupInviteOutput').hidden = false;
+    $('groupInviteQr').replaceChildren();
+    if (window.QRCode) new window.QRCode($('groupInviteQr'), { text: link.href, width: 180, height: 180, correctLevel: window.QRCode.CorrectLevel.M });
+    else $('groupInviteQr').textContent = 'QR generator did not load. Copy or share the link above.';
+  } catch (error) {
+    toast('Unable to create group invite: ' + (error.message || error), 'fa-triangle-exclamation');
+  } finally { button.disabled = false; }
+}
+
+async function processGroupInvite() {
+  const params = new URLSearchParams(location.search);
+  let token = params.get('group_invite');
+  try { token ||= sessionStorage.getItem('mgm_pending_group_invite'); } catch { /* ignore */ }
+  if (!token || !/^[0-9a-f]{64}$/i.test(token)) return;
+  try { sessionStorage.removeItem('mgm_pending_group_invite'); } catch { /* ignore */ }
+  params.delete('group_invite');
+  const cleanUrl = new URL(location.href); cleanUrl.searchParams.delete('group_invite');
+  history.replaceState(history.state, '', cleanUrl.href);
+  try {
+    const tokenHash = await sha256Hex(token.toLowerCase());
+    const { data, error } = await supabase.rpc('get_group_invite', { p_token_hash: tokenHash });
+    if (error) throw error;
+    const invite = data?.[0];
+    if (!invite) throw new Error('This group invite is unavailable.');
+    if (invite.already_member) { toast(`You are already in ${invite.group_name}.`, 'fa-users'); return; }
+    if (invite.existing_request === 'pending') { toast(`Your request to join ${invite.group_name} is waiting for an admin.`, 'fa-clock'); return; }
+    if (!await portalConfirm(`Request to join “${invite.group_name}”? A group admin must approve your request.`, { confirmText: 'Request to join' })) return;
+    const { error: requestError } = await supabase.rpc('request_group_invite', { p_token_hash: tokenHash });
+    if (requestError) throw requestError;
+    toast('Join request sent to the group admins.', 'fa-paper-plane');
+  } catch (error) { toast('Unable to use group invite: ' + (error.message || error), 'fa-triangle-exclamation'); }
+}
+
+async function loadGroupJoinRequests(c = cur()) {
+  if (!c?.isGroup || !groupAdmin(c)) return;
+  const box = $('groupJoinRequests');
+  box.replaceChildren(emptyNote('Loading requests…'));
+  const { data, error } = await supabase.rpc('list_group_join_requests', { p_conversation_id: c.id });
+  if (cur()?.id !== c.id || !$('membersModal').classList.contains('show')) return;
+  if (error) { box.replaceChildren(emptyNote('Unable to load requests: ' + error.message)); return; }
+  if (!data?.length) { box.replaceChildren(emptyNote('No pending requests.')); return; }
+  box._requests = new Map(data.map((request) => [request.request_id, request]));
+  box.innerHTML = data.map((request) => `<div class="friend-suggestion-item" style="cursor:default;">
+    <div class="av ${colorFor(request.requester_id)}">${esc(initialsOf(request.full_name))}</div>
+    <div class="f-name-wrap"><strong>${esc(request.full_name || 'Student')}</strong><span>${esc(request.roll_no || '')}${request.branch ? ' | ' + esc(request.branch) : ''}</span></div>
+    <button class="group-role-btn" type="button" data-approve-group-request="${esc(request.request_id)}">Approve</button>
+    <button class="remove-member-btn" type="button" data-reject-group-request="${esc(request.request_id)}" aria-label="Reject request"><i class="fas fa-xmark"></i></button>
+  </div>`).join('');
+}
+
+async function resolveGroupRequest(requestId, approve) {
+  const c = cur();
+  const request = $('groupJoinRequests')._requests?.get(requestId);
+  if (!c?.isGroup || !groupAdmin(c) || !request) return;
+  if (approve) {
+    const ok = await addGroupMember(c, {
+      id: request.requester_id, full_name: request.full_name, roll_no: request.roll_no,
+      branch: request.branch, public_key: request.public_key
+    });
+    if (!ok) return;
+  }
+  const { error } = await supabase.rpc('resolve_group_join_request', { p_request_id: requestId, p_approved: approve });
+  if (error) { toast('Unable to resolve request: ' + error.message, 'fa-triangle-exclamation'); return; }
+  toast(approve ? `${request.full_name} joined the group.` : 'Join request rejected.', approve ? 'fa-user-plus' : 'fa-user-xmark');
+  await loadGroupJoinRequests(c);
+}
+
 function renderGroupMemberRows(c) {
   const box = $('groupMemberRows');
   if (!c?.members?.length) {
@@ -2225,8 +2641,90 @@ function openGroupInfo(c = cur()) {
   $('groupMemberSearchInput').value = '';
   $('groupMemberSearchResults').replaceChildren(emptyNote('Enter at least two letters of a name or roll number.'));
   $('groupMemberSearchResults')._results = new Map();
+  $('groupPicturePanel').style.display = isAdmin ? 'block' : 'none';
+  renderGroupPicture(c);
+  $('groupInviteOutput').hidden = true;
+  $('groupRequestsPanel').style.display = isAdmin ? 'block' : 'none';
+  clearInterval(groupRequestsTimer);
+  if (isAdmin) {
+    void loadGroupJoinRequests(c);
+    groupRequestsTimer = setInterval(() => {
+      if ($('membersModal').classList.contains('show') && cur()?.id === c.id) void loadGroupJoinRequests(c);
+    }, 15000);
+  }
   renderGroupMemberRows(c);
   $('membersModal').classList.add('show');
+}
+
+function renderGroupPicture(c = cur()) {
+  const preview = $('groupAvatarPreview');
+  if (!preview || !c?.isGroup) return;
+  preview.replaceChildren();
+  preview.className = 'group-avatar-preview ' + colorFor(c.id);
+  if (isTrustedCloudinaryUrl(c.groupAvatarUrl, 'image')) {
+    const image = document.createElement('img');
+    image.src = c.groupAvatarUrl;
+    image.alt = `${c.groupName || 'Group'} picture`;
+    image.onerror = () => renderGroupPicture({ ...c, groupAvatarUrl: '' });
+    preview.append(image);
+  } else {
+    const icon = document.createElement('i'); icon.className = 'fas fa-users'; preview.append(icon);
+  }
+  $('removeGroupPictureButton').hidden = !c.groupAvatarUrl;
+}
+
+async function groupPictureAction(action, fields = {}) {
+  const body = new FormData(); body.set('action', action);
+  Object.entries(fields).forEach(([key, value]) => body.set(key, value));
+  const { data, error } = await supabase.functions.invoke('profile-media', { body });
+  if (error) throw error;
+  if (data?.error) throw new Error(data.error);
+  return data;
+}
+
+async function changeGroupPicture(file) {
+  const c = cur();
+  if (!c?.isGroup || !groupAdmin(c)) return;
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) throw new Error('Choose a JPG, PNG, or WebP image.');
+  if (file.size > 5 * 1024 * 1024) throw new Error('The image must be 5 MB or smaller.');
+  const button = $('changeGroupPictureButton'); button.disabled = true;
+  let uploaded = null;
+  try {
+    const oldPublicId = c.groupAvatarPublicId;
+    uploaded = await groupPictureAction('upload_group', { file, conversation_id: c.id });
+    const { error } = await supabase.rpc('set_group_avatar', {
+      p_conversation_id: c.id, p_avatar_url: uploaded.secure_url, p_avatar_public_id: uploaded.public_id
+    });
+    if (error) throw error;
+    c.groupAvatarUrl = uploaded.secure_url; c.groupAvatarPublicId = uploaded.public_id;
+    renderGroupPicture(c); renderChatWindow(); renderLists();
+    if (oldPublicId) {
+      try { await groupPictureAction('delete_group', { public_id: oldPublicId, conversation_id: c.id }); }
+      catch (error) { toast('Group picture updated, but the previous Cloudinary image could not be deleted: ' + error.message, 'fa-triangle-exclamation'); return; }
+    }
+    toast('Group picture updated.', 'fa-image');
+  } catch (error) {
+    if (uploaded?.public_id) {
+      try { await groupPictureAction('delete_group', { public_id: uploaded.public_id, conversation_id: c.id }); } catch { /* keep the original error */ }
+    }
+    throw error;
+  } finally { button.disabled = false; }
+}
+
+async function removeGroupPicture() {
+  const c = cur();
+  if (!c?.isGroup || !groupAdmin(c) || !c.groupAvatarPublicId) return;
+  const button = $('removeGroupPictureButton'); button.disabled = true;
+  try {
+    const oldPublicId = c.groupAvatarPublicId;
+    const { error } = await supabase.rpc('set_group_avatar', { p_conversation_id: c.id, p_avatar_url: null, p_avatar_public_id: null });
+    if (error) throw error;
+    c.groupAvatarUrl = ''; c.groupAvatarPublicId = '';
+    renderGroupPicture(c); renderChatWindow(); renderLists();
+    await groupPictureAction('delete_group', { public_id: oldPublicId, conversation_id: c.id });
+    toast('Group picture removed.', 'fa-image');
+  } catch (error) { toast('Unable to remove group picture: ' + (error.message || error), 'fa-triangle-exclamation'); }
+  finally { button.disabled = false; }
 }
 
 function forgetGroupLocally(c) {
@@ -2239,6 +2737,7 @@ function forgetGroupLocally(c) {
   if (S.current === c.id) {
     S.current = null;
     $('membersModal').classList.remove('show');
+    clearInterval(groupRequestsTimer);
     renderChatWindow();
     closeMobilePane();
   }
@@ -2246,6 +2745,7 @@ function forgetGroupLocally(c) {
 }
 
 const pendingGroupExitIds = new Set();
+let groupRequestsTimer = null;
 async function leaveGroup(c = cur()) {
   if (!c?.isGroup || !c.members.some((member) => member.id === S.me)) return;
   const remaining = c.members.filter((member) => member.id !== S.me);
@@ -2346,8 +2846,8 @@ async function searchGroupAddPeople(raw) {
 }
 
 async function addGroupMember(c, profile) {
-  if (!groupAdmin(c) || !S.priv) { toast('Sign in as a group admin and unlock the chat to add members.', 'fa-lock'); return; }
-  if (c.members.length >= 100) { toast('Groups can have a maximum of 100 members.', 'fa-triangle-exclamation'); return; }
+  if (!groupAdmin(c) || !S.priv) { toast('Sign in as a group admin and unlock the chat to add members.', 'fa-lock'); return false; }
+  if (c.members.length >= 100) { toast('Groups can have a maximum of 100 members.', 'fa-triangle-exclamation'); return false; }
   const list = $('groupMemberSearchResults');
   list.style.pointerEvents = 'none'; list.style.opacity = '.55';
   try {
@@ -2369,9 +2869,11 @@ async function addGroupMember(c, profile) {
     list.replaceChildren(emptyNote('Member added. Search for another member.'));
     list._results = new Map();
     toast(`${profile.full_name} was added to the group.`, 'fa-user-plus');
+    return true;
   } catch (error) {
     console.error('Add group member failed:', error);
     toast('Unable to add member: ' + (error.message || error), 'fa-triangle-exclamation');
+    return false;
   } finally { list.style.pointerEvents = ''; list.style.opacity = ''; }
 }
 
@@ -2492,6 +2994,20 @@ async function startChatWith(profile) {
 
 /* ====================== wiring ====================== */
 function wireUI() {
+  $('emergencyRecover').addEventListener('click', async () => {
+    const button = $('emergencyRecover'); button.disabled = true; button.textContent = 'Checking…';
+    try {
+      const result = await emergencyCall('recover');
+      setEmergencyMode(result.active);
+      if (!result.active) {
+        S.convs.forEach((conversation) => conversation.messages.forEach((message) => { delete message.emergency; }));
+        if (cur()) void refreshOutgoingReceipts(cur());
+        toast('Messages synced. Normal chat is back.', 'fa-circle-check');
+      }
+      else toast('Database is still unavailable. Emergency mode continues.', 'fa-triangle-exclamation');
+    } catch (error) { toast(error.message || 'Recovery check failed.', 'fa-triangle-exclamation'); }
+    finally { button.disabled = false; button.textContent = 'Check recovery'; }
+  });
   let viewportSyncFrame = 0;
   const syncVisualViewport = () => {
     if (viewportSyncFrame) return;
@@ -2516,7 +3032,9 @@ function wireUI() {
     if (c?.loaded && document.visibilityState === 'visible') refreshOutgoingReceipts(c);
   }, 20000);
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') { markCurrentRead(); refreshOutgoingReceipts(cur()); }
+    if (document.visibilityState === 'visible') {
+      markCurrentRead(); refreshOutgoingReceipts(cur()); void syncConversationList();
+    }
   });
   const messagesArea = $('messagesArea');
   messagesArea.addEventListener('scroll', () => {
@@ -2566,10 +3084,41 @@ function wireUI() {
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && $('contactProfileModal').classList.contains('show')) closeContactProfile();
   });
-  $('closeMembersModal').addEventListener('click', () => $('membersModal').classList.remove('show'));
+  const closeMembers = () => { $('membersModal').classList.remove('show'); clearInterval(groupRequestsTimer); };
+  $('closeMembersModal').addEventListener('click', closeMembers);
+  $('changeGroupPictureButton').addEventListener('click', () => $('groupPictureFile').click());
+  $('groupPictureFile').addEventListener('change', async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try { await changeGroupPicture(file); }
+    catch (error) { toast('Unable to update group picture: ' + (error.message || error), 'fa-triangle-exclamation'); }
+    finally { event.target.value = ''; }
+  });
+  $('removeGroupPictureButton').addEventListener('click', removeGroupPicture);
+  $('createGroupInviteButton').addEventListener('click', () => createGroupInvite());
+  $('copyGroupInviteButton').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText($('groupInviteUrl').value); toast('Group invite link copied.', 'fa-link'); }
+    catch { $('groupInviteUrl').select(); toast('Copy the selected invite link.', 'fa-link'); }
+  });
+  $('shareGroupInviteButton').addEventListener('click', async () => {
+    const url = $('groupInviteUrl').value;
+    if (navigator.share) {
+      try { await navigator.share({ title: `${cur()?.groupName || 'Group'} invite`, text: 'Request to join this group', url }); }
+      catch (error) { if (error.name !== 'AbortError') toast('Unable to share this link.', 'fa-triangle-exclamation'); }
+    } else {
+      try { await navigator.clipboard.writeText(url); toast('Sharing is unavailable; link copied.', 'fa-link'); }
+      catch { toast('Copy the invite link above to share it.', 'fa-link'); }
+    }
+  });
+  $('groupJoinRequests').addEventListener('click', (event) => {
+    const approve = event.target.closest('[data-approve-group-request]');
+    const reject = event.target.closest('[data-reject-group-request]');
+    if (approve) void resolveGroupRequest(approve.dataset.approveGroupRequest, true);
+    if (reject) void resolveGroupRequest(reject.dataset.rejectGroupRequest, false);
+  });
   $('leaveGroupButton').addEventListener('click', () => leaveGroup());
   $('deleteGroupButton').addEventListener('click', () => deleteGroup());
-  $('membersModal').addEventListener('click', (e) => { if (e.target === $('membersModal')) $('membersModal').classList.remove('show'); });
+  $('membersModal').addEventListener('click', (e) => { if (e.target === $('membersModal')) closeMembers(); });
   $('groupMemberSearchInput').addEventListener('input', function () {
     clearTimeout(groupMemberSearchTimer);
     groupMemberSearchTimer = setTimeout(() => searchGroupAddPeople(this.value), 250);
@@ -2623,6 +3172,7 @@ function wireUI() {
     if (act === 'profile') openContactProfile(c);
     if (act === 'block') toggleBlock(c);
     if (act === 'report') reportChat(c);
+    if (act === 'export') void exportChat(c);
     if (act === 'clear') clearChat(c);
     $('moreMenu').classList.remove('show');
   });
@@ -2646,6 +3196,7 @@ function wireUI() {
 
   // composer
   $('msgInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') sendComposer(); });
+  $('msgInput').addEventListener('input', noteComposerTyping);
   document.querySelector('.send-btn').addEventListener('click', sendComposer);
   const attachmentMenu = $('attachmentMenu');
   const attachButton = $('attachButton');
@@ -2784,6 +3335,9 @@ async function init(userId) {
   renderLists();
   renderChatWindow();
   subscribeRealtime();
+  await refreshEmergencyMode();
+  window.setInterval(() => { void refreshEmergencyMode(); }, 30000);
+  window.setInterval(() => { void syncConversationList(); }, 20000);
   const checkArchives = () => S.convs.forEach((conversation) => { void archiveOverflow(conversation); });
   window.setInterval(checkArchives, 5 * 60 * 1000);
   document.addEventListener('visibilitychange', () => {
@@ -2791,6 +3345,7 @@ async function init(userId) {
   });
   if (!S.priv) toast('Chat locked: open it to unlock.', 'fa-lock');
   loadPreviews().then(renderLists).catch(() => {});
+  await processGroupInvite();
 }
 
 const session = await requireAuth();

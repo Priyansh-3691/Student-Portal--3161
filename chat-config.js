@@ -1,11 +1,10 @@
 // chat-config.js
 
-// Cloudinary: Settings -> Upload -> Upload presets -> Add preset
-//   Signing mode: UNSIGNED  |  (Folder: chat-attachments)  -> preset ka naam yahan daalo
-// Cloud name dashboard ke top par milta hai.
-// (Purane archives bhi isi Cloudinary account me hain; URLs Supabase 'chat_archives' table se aate hain.)
+// Public delivery identifiers only. Upload signatures and Cloudinary secrets
+// come from authenticated Supabase Edge Functions.
 export const CLOUDINARY_CLOUD = 'jgkwrktm';
-export const CLOUDINARY_PRESET = 'mgm_chat';
+// Emergency Cloudinary is used only after Supabase health checks fail.
+export const EMERGENCY_CLOUDINARY_CLOUD = 'xzmmkpjl';
 
 export const MAX_FILE_BYTES = 100 * 1024 * 1024; // 100 MB
 export const PAGE_SIZE = 40;                 // ek baar me kitne msgs load hon

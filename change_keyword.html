@@ -11,9 +11,15 @@
   <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="password-recovery.css">
   <style>
-    #downloadRecoveryLink{display:block;text-align:center;text-decoration:none;margin-top:14px}
-    #downloadRecoveryLink[hidden],#cloudRecoveryLink[hidden]{display:none!important}
+    #successOverlay{position:fixed;inset:0;z-index:20;display:grid;place-items:center;padding:20px;background:rgba(3,8,20,.5);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+    #successOverlay[hidden]{display:none!important}
+    .success-dialog{width:min(460px,100%);padding:26px;border:1px solid rgba(156,202,255,.28);border-radius:20px;background:#101a30;box-shadow:0 24px 80px rgba(0,0,0,.45);text-align:center}
+    .success-dialog h2{margin:0 0 9px;font-size:21px}
+    .success-dialog p{color:#b7c7df;line-height:1.55;font-size:13px}
+    #downloadRecoveryLink{display:flex;text-align:center;text-decoration:none;margin-top:18px}
+    .success-continue{display:inline-block;margin-top:14px;color:#74dff2;font-size:13px}
   </style>
+  <script type="module" src="./guard-bootstrap.js"></script>
 </head>
 <body>
   <div class="bg-wrap" aria-hidden="true">
@@ -30,10 +36,10 @@
     <section class="card" aria-labelledby="pageTitle">
       <div class="eyebrow">Chat encryption</div>
       <h1 id="pageTitle">Change security keyword</h1>
-      <p class="tagline">Change your chat security keyword with your current keyword, or recover it using your Recovery Codes file and account password.</p>
+      <p class="tagline">Change your keyword, or restore your chat key with Recovery Codes and your account password.</p>
 
       <div id="historyNotice" class="form-message info" role="alert" aria-live="assertive">
-        The Recovery Codes file is encrypted with your account password. If you have the file and account password, you can restore your existing chat key without the old security keyword.
+        Use your Recovery Codes file and account password to restore your chat key without the old keyword.
       </div>
       <div id="statusMessage" class="form-message" role="status" aria-live="polite"></div>
 
@@ -57,8 +63,8 @@
           <input id="confirmKeyword" type="password" autocomplete="new-password" minlength="6" required>
         </div>
         <button id="saveKeywordButton" class="btn-primary" type="submit">Update security keyword</button>
-        <button id="refreshRecoveryButton" class="btn-primary" type="button" style="margin-top:10px;background:linear-gradient(135deg,#9cc8ff,#c7a7ff)">Refresh Recovery Codes after password change</button>
-        <p style="text-align:center;margin:14px 0 0;font-size:13px">Forgot your current keyword? <a href="#recover" id="forgotKeywordLink" style="color:#74dff2">Use Recovery Codes</a></p>
+        <p style="text-align:center;margin:14px 0 0;font-size:13px">Forgot your keyword? <a href="#recover" id="forgotKeywordLink" style="color:#74dff2">Use Recovery Codes</a></p>
+        <p style="text-align:center;margin:10px 0 0;font-size:13px">Lost your keyword and codes? <a href="reset_chat_identity.html" style="color:#74dff2">Create a new chat key</a></p>
         </section>
 
         <section id="recoverKeywordPanel" hidden>
@@ -68,12 +74,10 @@
           <div class="field"><label for="recoveryNewKeyword">New security keyword</label><input id="recoveryNewKeyword" type="password" autocomplete="new-password" minlength="6"></div>
           <div class="field"><label for="recoveryConfirmKeyword">Confirm new security keyword</label><input id="recoveryConfirmKeyword" type="password" autocomplete="new-password" minlength="6"></div>
           <button id="recoverKeywordButton" class="btn-primary" type="button">Restore chat key and reset keyword</button>
-          <p style="text-align:center;margin:14px 0 0;font-size:13px">Remember your keyword? <a href="#change" id="backToChangeLink" style="color:#74dff2">Change it with current keyword</a></p>
+          <p style="text-align:center;margin:14px 0 0;font-size:13px">Know your keyword? <a href="#change" id="backToChangeLink" style="color:#74dff2">Change it</a></p>
+          <p style="text-align:center;margin:10px 0 0;font-size:13px">No Recovery Codes? <a href="reset_chat_identity.html" style="color:#74dff2">Create a new chat key</a></p>
         </section>
       </form>
-
-      <a id="downloadRecoveryLink" class="btn-primary" hidden>Download updated Recovery Codes</a>
-      <a id="cloudRecoveryLink" hidden target="_blank" rel="noopener noreferrer" style="display:block;text-align:center;margin-top:12px;color:#74dff2;overflow-wrap:anywhere">View encrypted Cloudinary backup</a>
 
       <nav class="page-links" aria-label="Account links">
         <a id="loginLink" href="login.html" hidden>Sign in</a>
@@ -82,9 +86,20 @@
     </section>
   </main>
 
+  <div id="successOverlay" hidden>
+    <section class="success-dialog" role="dialog" aria-modal="true" aria-labelledby="successTitle">
+      <div class="eyebrow">Recovery backup</div>
+      <h2 id="successTitle">Security keyword updated</h2>
+      <p id="successText">Download your new Recovery Codes file.</p>
+      <a id="downloadRecoveryLink" class="btn-primary" download="MGMCOET-Recovery-Codes.json">Download Recovery Codes</a>
+        <p style="margin-bottom:0">Your account password opens this file if you forget your keyword.</p>
+      <a class="success-continue" href="community.html">Continue to chat</a>
+    </section>
+  </div>
+
   <script type="module">
-    import { changeSecurityKeyword, resetSecurityKeywordWithRecoveryFile, refreshRecoveryCodes, getSession } from './auth.js';
-    import { makeRecoveryCodes, recoveryCodesBlob, uploadRecoveryCodes } from './recovery-codes.js';
+    import { changeSecurityKeyword, resetSecurityKeywordWithRecoveryFile, getSession } from './auth.js';
+    import { makeRecoveryCodes, recoveryCodesBlob } from './recovery-codes.js';
 
     const status = document.getElementById('statusMessage');
     const historyNotice = document.getElementById('historyNotice');
@@ -94,7 +109,7 @@
     const loginLink = document.getElementById('loginLink');
     const communityLink = document.getElementById('communityLink');
     const downloadRecoveryLink = document.getElementById('downloadRecoveryLink');
-    const cloudRecoveryLink = document.getElementById('cloudRecoveryLink');
+    const successOverlay = document.getElementById('successOverlay');
     const changePanel = document.getElementById('changeKeywordPanel');
     const recoverPanel = document.getElementById('recoverKeywordPanel');
 
@@ -110,33 +125,18 @@
       status.className = 'form-message';
     }
 
-    async function finishRotation(result, sourceFile = null, hideForm = true, successText = 'Keyword updated.') {
+    async function finishRotation(result, hideForm = true, successText = 'Security keyword updated.') {
       const codes = makeRecoveryCodes(result.keywordBackup, result.recoveryBackup);
       const blob = recoveryCodesBlob(codes);
       if (downloadRecoveryLink.dataset.url) URL.revokeObjectURL(downloadRecoveryLink.dataset.url);
       const localUrl = URL.createObjectURL(blob);
       downloadRecoveryLink.dataset.url = localUrl;
       downloadRecoveryLink.href = localUrl;
-      downloadRecoveryLink.download = 'MGMCOET-Recovery-Codes.json';
-      downloadRecoveryLink.hidden = false;
-
-      const uploads = await Promise.allSettled([
-        ...(sourceFile ? [uploadRecoveryCodes(sourceFile, 'MGMCOET-Recovery-Codes-previous.json')] : []),
-        uploadRecoveryCodes(codes)
-      ]);
-      const currentBackupResult = uploads[uploads.length - 1];
-      if (currentBackupResult.status === 'fulfilled') {
-        cloudRecoveryLink.href = currentBackupResult.value;
-        cloudRecoveryLink.hidden = false;
-      }
-      const failedUpload = uploads.find((upload) => upload.status === 'rejected');
-      showMessage(failedUpload
-        ? `${successText} Download the new Recovery Codes file now. Cloudinary upload failed: ${failedUpload.reason?.message || failedUpload.reason}`
-        : `${successText} Download the new Recovery Codes file. The encrypted backup was also uploaded to Cloudinary.`, failedUpload ? 'error' : 'success');
+      document.getElementById('successTitle').textContent = successText;
+      successOverlay.hidden = false;
       if (hideForm) {
         form.hidden = true;
         historyNotice.classList.remove('show');
-        communityLink.textContent = 'Return to chat';
       }
     }
 
@@ -208,29 +208,6 @@
       }
     });
 
-    document.getElementById('refreshRecoveryButton').addEventListener('click', async () => {
-      const currentPassword = document.getElementById('accountPassword').value;
-      const currentKeyword = document.getElementById('currentKeyword').value;
-      if (!currentPassword) { showMessage('Enter your account password.', 'error'); return; }
-      if (!currentKeyword.trim()) { currentKeywordInput.focus(); showMessage('Current security keyword is required.', 'error'); return; }
-      const refreshButton = document.getElementById('refreshRecoveryButton');
-      refreshButton.disabled = true;
-      try {
-        const result = await refreshRecoveryCodes({ currentPassword, currentKeyword });
-        await finishRotation(result, null, false, 'Recovery Codes refreshed.');
-      } catch (error) {
-        const messages = {
-          WRONG_ACCOUNT_PASSWORD: 'The account password is incorrect.',
-          WRONG_KEYWORD: 'The current security keyword is incorrect.',
-          NO_BACKUP: 'No encrypted key backup was found for this account.',
-          NOT_LOGGED_IN: 'Your session expired. Sign in and try again.'
-        };
-        showMessage(messages[error.message] || `Unable to refresh Recovery Codes: ${error.message || 'Please try again.'}`, 'error');
-      } finally {
-        refreshButton.disabled = false;
-      }
-    });
-
     document.getElementById('recoverKeywordButton').addEventListener('click', async () => {
       const currentPassword = document.getElementById('recoveryAccountPassword').value;
       const recoveryFile = document.getElementById('recoveryFile').files?.[0];
@@ -244,7 +221,7 @@
       recoverButton.textContent = 'Restoring chat key…';
       try {
         const result = await resetSecurityKeywordWithRecoveryFile({ currentPassword, recoveryFile, newKeyword });
-        await finishRotation(result, recoveryFile);
+        await finishRotation(result);
       } catch (error) {
         const messages = {
           WRONG_ACCOUNT_PASSWORD: 'The account password is incorrect.',
