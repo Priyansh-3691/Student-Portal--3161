@@ -1,6 +1,19 @@
+export async function getEdgeFunctionErrorMessage(error, fallback = 'The server rejected the request.') {
+  const context = error?.context;
+  if (context && typeof context.clone === 'function') {
+    try {
+      const body = await context.clone().json();
+      if (typeof body?.error === 'string' && body.error) return body.error;
+      if (typeof body?.message === 'string' && body.message) return body.message;
+    } catch { /* use the SDK message if the response is not JSON */ }
+    if (context.status) return fallback + ' (HTTP ' + context.status + ')';
+  }
+  return error?.message || fallback;
+}
+
 export async function getCloudinaryUploadSignature(client, options) {
   const { data, error } = await client.functions.invoke('cloudinary-signature', { body: options });
-  if (error) throw new Error(error.message || 'Could not authorize this upload.');
+  if (error) throw new Error(await getEdgeFunctionErrorMessage(error, 'Could not authorize this upload.'));
   if (data?.error) throw new Error(data.error);
   if (!data?.cloud_name || !data?.api_key || !data?.signature || !data?.timestamp || !data?.public_id || !data?.upload_preset) {
     throw new Error('The upload authorization response is incomplete.');
