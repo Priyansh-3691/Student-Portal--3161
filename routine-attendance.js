@@ -298,7 +298,19 @@ function updateStudentHeader() {
   const initials = name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase();
   for (const id of ['profileMiniName', 'studentName']) if ($(id)) $(id).textContent = name;
   for (const id of ['profileMiniRoll', 'studentRoll']) if ($(id)) $(id).textContent = roll;
-  for (const id of ['profileInitial', 'avatarInitial']) if ($(id)) $(id).textContent = initials || 'S';
+  const avatarUrl = metadata.avatar_url || metadata.picture || '';
+  for (const id of ['profileInitial', 'avatarInitial']) {
+    const avatar = $(id);
+    if (!avatar) continue;
+    avatar.replaceChildren(document.createTextNode(initials || 'S'));
+    if (avatarUrl) {
+      const image = document.createElement('img');
+      image.src = avatarUrl;
+      image.alt = 'Profile picture';
+      image.onerror = () => image.remove();
+      avatar.append(image);
+    }
+  }
   if ($('classIdentity')) $('classIdentity').textContent = classLabelLine();
   if ($('attendanceClassLabel')) $('attendanceClassLabel').textContent = state.selectedClass?.label || 'Select your class';
   if ($('dayLabel')) $('dayLabel').textContent = new Date().toLocaleDateString('en-IN', {

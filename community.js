@@ -27,8 +27,28 @@ function isTrustedCloudinaryUrl(value, resourceType) {
 function profileAvatar(profile) {
   const initials = esc(initialsOf(profile?.full_name));
   return isTrustedCloudinaryUrl(profile?.avatar_url, 'image')
-    ? `<img src="${esc(profile.avatar_url)}" alt="${initials}" loading="lazy">`
+    ? `${initials}<img src="${esc(profile.avatar_url)}" alt="${initials}" loading="lazy" onerror="this.remove()">`
     : initials;
+}
+
+function renderCommunityProfile(session) {
+  const metadata = session?.user?.user_metadata || {};
+  const name = metadata.full_name || metadata.name || session?.user?.email?.split('@')[0] || 'Student';
+  const initials = initialsOf(name);
+  const avatar = $('communityProfileAvatar');
+  if (avatar) {
+    avatar.replaceChildren(document.createTextNode(initials));
+    const imageUrl = metadata.avatar_url || metadata.picture || '';
+    if (imageUrl) {
+      const image = document.createElement('img');
+      image.src = imageUrl;
+      image.alt = 'Profile picture';
+      image.onerror = () => image.remove();
+      avatar.append(image);
+    }
+  }
+  if ($('communityProfileName')) $('communityProfileName').textContent = name;
+  if ($('communityProfileRoll')) $('communityProfileRoll').textContent = metadata.roll_no || '';
 }
 
 const PALETTE = ['avatar-blue', 'avatar-indigo', 'avatar-cyan', 'avatar-amber', 'avatar-danger'];
@@ -3359,4 +3379,7 @@ async function init(userId) {
 }
 
 const session = await requireAuth();
-if (session) init(session.user.id);
+if (session) {
+  renderCommunityProfile(session);
+  init(session.user.id);
+}

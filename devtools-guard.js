@@ -9,7 +9,6 @@ export function installDeveloperToolsGuard(signOutForSecurityNotice) {
   if (window === window.top) window.__mgmDeveloperToolsGuardInstalled = true;
 
   let redirectStarted = false;
-  let largeWindowDifferenceCount = 0;
   const guardedWindows = new WeakSet();
 
   function isDeveloperToolsShortcut(event) {
@@ -67,19 +66,4 @@ export function installDeveloperToolsGuard(signOutForSecurityNotice) {
     if (event.target instanceof HTMLIFrameElement) guardWindow(event.target.contentWindow);
   }, true);
 
-  // Best-effort detection for docked DevTools. Resize catches the opening
-  // transition immediately; the short poll also catches browser-specific
-  // layout changes that do not dispatch resize consistently.
-  function inspectWindowSize() {
-    const widthGap = Math.abs(window.outerWidth - window.innerWidth);
-    const heightGap = Math.abs(window.outerHeight - window.innerHeight);
-    if (widthGap > 160 || heightGap > 200) largeWindowDifferenceCount += 1;
-    else largeWindowDifferenceCount = 0;
-
-    if (largeWindowDifferenceCount >= 2) void redirectForDeveloperTools();
-  }
-
-  window.addEventListener('resize', inspectWindowSize, { passive: true });
-  inspectWindowSize();
-  window.setInterval(inspectWindowSize, 100);
 }
