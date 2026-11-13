@@ -24,6 +24,12 @@ function isTrustedCloudinaryUrl(value, resourceType) {
       !url.username && !url.password;
   } catch { return false; }
 }
+function profileAvatar(profile) {
+  const initials = esc(initialsOf(profile?.full_name));
+  return isTrustedCloudinaryUrl(profile?.avatar_url, 'image')
+    ? `<img src="${esc(profile.avatar_url)}" alt="${initials}" loading="lazy">`
+    : initials;
+}
 
 const PALETTE = ['avatar-blue', 'avatar-indigo', 'avatar-cyan', 'avatar-amber', 'avatar-danger'];
 const archivingConversations = new Set();
@@ -206,7 +212,7 @@ function mkConv(row, other, members = []) {
 async function fetchProfiles(ids) {
   if (!ids.length) return new Map();
   const { data } = await supabase.from('profiles')
-    .select('id,full_name,roll_no,branch,year,semester,bio,public_key').in('id', ids);
+    .select('id,full_name,roll_no,branch,year,semester,bio,avatar_url,public_key').in('id', ids);
   return new Map((data || []).map((p) => [p.id, p]));
 }
 
@@ -756,7 +762,7 @@ function chatItemEl(c, isReq) {
   }
   const online = S.online.has(c.other.id);
   el.innerHTML = `
-    <div class="chat-avatar"><div class="av ${colorFor(c.other.id)}">${esc(initialsOf(c.other.full_name))}</div>${online ? '<span class="dot-online"></span>' : ''}</div>
+    <div class="chat-avatar"><div class="av ${colorFor(c.other.id)}">${profileAvatar(c.other)}</div>${online ? '<span class="dot-online"></span>' : ''}</div>
     <div class="chat-meta">
       <div class="row-top"><span class="name">${esc(c.other.full_name)}</span><span class="time">${c.preview || isReq ? fmtTime(c.lastAt) : ''}</span></div>
       <div class="snippet">${snippetFor(c, isReq)}</div>
@@ -841,7 +847,7 @@ function renderChatWindow() {
   $('hdrAvatar').className = 'av ' + colorFor(c.isGroup ? c.id : c.other.id);
   $('hdrAvatar').innerHTML = c.isGroup
     ? `<i class="fas fa-users"></i>${isTrustedCloudinaryUrl(c.groupAvatarUrl, 'image') ? `<img src="${esc(c.groupAvatarUrl)}" alt="" onerror="this.remove()">` : ''}`
-    : esc(initialsOf(c.other.full_name));
+    : profileAvatar(c.other);
 
   const incomingReq = !c.isGroup && c.status === 'pending' && c.requestedBy !== S.me;
   const blocked = !c.isGroup && S.blocked.has(c.other.id);
@@ -900,7 +906,7 @@ async function openContactProfile(c = cur()) {
   const fallback = c.other || {};
   $('contactProfileName').textContent = fallback.full_name || 'Student profile';
   $('contactProfileAvatar').className = 'av ' + colorFor(profileId);
-  $('contactProfileAvatar').textContent = initialsOf(fallback.full_name);
+  $('contactProfileAvatar').innerHTML = profileAvatar(fallback);
   $('contactProfileRoll').textContent = fallback.roll_no ? `Roll no. ${fallback.roll_no}` : 'Student';
   $('contactProfileBranch').textContent = 'Loading...';
   $('contactProfileYear').textContent = 'Loading...';
@@ -911,14 +917,14 @@ async function openContactProfile(c = cur()) {
 
   try {
     const { data, error } = await supabase.from('profiles')
-      .select('id,full_name,roll_no,branch,year,semester,bio')
+      .select('id,full_name,roll_no,branch,year,semester,bio,avatar_url')
       .eq('id', profileId).maybeSingle();
     if (error) throw error;
     if (requestId !== contactProfileRequest) return;
     const profile = { ...fallback, ...(data || {}) };
     c.other = { ...c.other, ...profile };
     $('contactProfileName').textContent = profile.full_name || 'Student profile';
-    $('contactProfileAvatar').textContent = initialsOf(profile.full_name);
+    $('contactProfileAvatar').innerHTML = profileAvatar(profile);
     $('contactProfileRoll').textContent = profile.roll_no ? `Roll no. ${profile.roll_no}` : 'Roll number not shared';
     $('contactProfileBranch').textContent = profile.branch || 'Not shared';
     $('contactProfileYear').textContent = profile.year ? `Year ${profile.year}` : 'Not shared';
@@ -2409,14 +2415,14 @@ async function searchPeople(raw) {
   const q = sanitizeQ(raw);
   if (q.length < 2) { list.replaceChildren(emptyNote('Enter at least two letters of a name or roll number.')); return; }
   const { data, error } = await supabase.from('profiles')
-    .select('id,full_name,roll_no,branch,year,public_key')
+    .select('id,full_name,roll_no,branch,year,avatar_url,public_key')
     .neq('id', S.me)
     .or(`full_name.ilike.%${q}%,roll_no.ilike.%${q}%`).limit(20);
   if (error) { list.replaceChildren(emptyNote('Search fail: ' + error.message)); return; }
   if (!data.length) { list.replaceChildren(emptyNote('No students found.')); return; }
   list.innerHTML = data.map((p) => `
     <div class="friend-suggestion-item" data-id="${esc(p.id)}">
-      <div class="av ${colorFor(p.id)}">${esc(initialsOf(p.full_name))}</div>
+      <div class="av ${colorFor(p.id)}">${profileAvatar(p)}</div>
       <div class="f-name-wrap"><strong>${esc(p.full_name)}</strong><span>${esc(p.roll_no || '')}${p.branch ? ' | ' + esc(p.branch) : ''}</span></div>
       <div class="select-check"><i class="fas fa-check"></i></div>
     </div>`).join('');
@@ -2441,7 +2447,7 @@ function renderGroupSearchResults() {
   if (!results?.size) return;
   list.innerHTML = [...results.values()].map((p) => `
     <div class="friend-suggestion-item${selectedGroupMembers.has(p.id) ? ' selected' : ''}" data-group-id="${esc(p.id)}">
-      <div class="av ${colorFor(p.id)}">${esc(initialsOf(p.full_name))}</div>
+      <div class="av ${colorFor(p.id)}">${profileAvatar(p)}</div>
       <div class="f-name-wrap"><strong>${esc(p.full_name)}</strong><span>${esc(p.roll_no || '')}${p.branch ? ' | ' + esc(p.branch) : ''}</span></div>
       <div class="select-check"><i class="fas fa-check"></i></div>
     </div>`).join('');
@@ -2452,7 +2458,7 @@ async function searchGroupPeople(raw) {
   const q = sanitizeQ(raw);
   if (q.length < 2) { list._results = new Map(); list.replaceChildren(emptyNote('Enter a name to search for members.')); return; }
   const { data, error } = await supabase.from('profiles')
-    .select('id,full_name,roll_no,branch,year,public_key').neq('id', S.me)
+    .select('id,full_name,roll_no,branch,year,avatar_url,public_key').neq('id', S.me)
     .not('public_key', 'is', null).or(`full_name.ilike.%${q}%,roll_no.ilike.%${q}%`).limit(30);
   if (error) { list._results = new Map(); list.replaceChildren(emptyNote('Members search fail: ' + error.message)); return; }
   list._results = new Map((data || []).map((p) => [p.id, p]));
@@ -2581,13 +2587,17 @@ async function loadGroupJoinRequests(c = cur()) {
   if (cur()?.id !== c.id || !$('membersModal').classList.contains('show')) return;
   if (error) { box.replaceChildren(emptyNote('Unable to load requests: ' + error.message)); return; }
   if (!data?.length) { box.replaceChildren(emptyNote('No pending requests.')); return; }
+  const requesterProfiles = await fetchProfiles([...new Set(data.map((request) => request.requester_id).filter(Boolean))]);
   box._requests = new Map(data.map((request) => [request.request_id, request]));
-  box.innerHTML = data.map((request) => `<div class="friend-suggestion-item" style="cursor:default;">
-    <div class="av ${colorFor(request.requester_id)}">${esc(initialsOf(request.full_name))}</div>
-    <div class="f-name-wrap"><strong>${esc(request.full_name || 'Student')}</strong><span>${esc(request.roll_no || '')}${request.branch ? ' | ' + esc(request.branch) : ''}</span></div>
+  box.innerHTML = data.map((request) => {
+    const profile = { ...request, ...(requesterProfiles.get(request.requester_id) || {}) };
+    return `<div class="friend-suggestion-item" style="cursor:default;">
+    <div class="av ${colorFor(request.requester_id)}">${profileAvatar(profile)}</div>
+    <div class="f-name-wrap"><strong>${esc(profile.full_name || 'Student')}</strong><span>${esc(profile.roll_no || '')}${profile.branch ? ' | ' + esc(profile.branch) : ''}</span></div>
     <button class="group-role-btn" type="button" data-approve-group-request="${esc(request.request_id)}">Approve</button>
     <button class="remove-member-btn" type="button" data-reject-group-request="${esc(request.request_id)}" aria-label="Reject request"><i class="fas fa-xmark"></i></button>
-  </div>`).join('');
+  </div>`;
+  }).join('');
 }
 
 async function resolveGroupRequest(requestId, approve) {
@@ -2621,7 +2631,7 @@ function renderGroupMemberRows(c) {
         ${!isAdmin ? `<button class="remove-member-btn" type="button" data-remove-group-member="${esc(member.id)}" title="Remove member" aria-label="Remove ${esc(member.full_name)}"><i class="fas fa-user-minus"></i></button>` : ''}`
       : '';
     return `<div class="member-row">
-      <div class="av ${colorFor(member.id)}">${esc(initialsOf(member.full_name))}</div>
+      <div class="av ${colorFor(member.id)}">${profileAvatar(member)}</div>
       <div class="m-info"><strong>${esc(member.full_name || 'Unknown member')}${member.id === S.me ? ' (You)' : ''}</strong>
         <span class="${isAdmin ? 'admin-tag' : ''}">${isAdmin ? 'Admin' : 'Member'}${member.roll_no ? ' | ' + esc(member.roll_no) : ''}</span></div>
       ${controls}
@@ -2831,7 +2841,7 @@ async function searchGroupAddPeople(raw) {
     list._results = new Map(); list.replaceChildren(emptyNote('Enter at least two letters of a name or roll number.')); return;
   }
   const { data, error } = await supabase.from('profiles')
-    .select('id,full_name,roll_no,branch,year,public_key').neq('id', S.me)
+    .select('id,full_name,roll_no,branch,year,avatar_url,public_key').neq('id', S.me)
     .not('public_key', 'is', null).or(`full_name.ilike.%${q}%,roll_no.ilike.%${q}%`).limit(30);
   if (error) { list._results = new Map(); list.replaceChildren(emptyNote('Search fail: ' + error.message)); return; }
   const existing = new Set(c.members.map((member) => member.id));
@@ -2839,7 +2849,7 @@ async function searchGroupAddPeople(raw) {
   if (!list._results.size) { list.replaceChildren(emptyNote('No new matching members found.')); return; }
   list.innerHTML = [...list._results.values()].map((profile) => `
     <div class="friend-suggestion-item" data-add-group-member="${esc(profile.id)}">
-      <div class="av ${colorFor(profile.id)}">${esc(initialsOf(profile.full_name))}</div>
+      <div class="av ${colorFor(profile.id)}">${profileAvatar(profile)}</div>
       <div class="f-name-wrap"><strong>${esc(profile.full_name)}</strong><span>${esc(profile.roll_no || '')}${profile.branch ? ' | ' + esc(profile.branch) : ''}</span></div>
       <div class="select-check"><i class="fas fa-plus"></i></div>
     </div>`).join('');

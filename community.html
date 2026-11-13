@@ -274,6 +274,8 @@ html{overflow-x:hidden;max-width:100vw;}
         font-family: 'Sora', sans-serif; font-weight: 700; font-size: 15px; color: #fff; position:relative; overflow:hidden;
     }
     .chat-avatar .av img, .chat-header-left .av img { position:absolute; inset:0; width:100%; height:100%; border-radius:inherit; object-fit:cover; }
+    .member-row .av, .friend-suggestion-item .av { position:relative; overflow:hidden; }
+    .member-row .av img, .friend-suggestion-item .av img, .contact-profile-avatar img { position:absolute; inset:0; width:100%; height:100%; border-radius:inherit; object-fit:cover; }
     .chat-avatar .dot-online {
         position: absolute; bottom: 0; right: 0; width: 11px; height: 11px; border-radius: 50%;
         background: var(--success); border: 2.5px solid var(--surface-alt);
@@ -635,7 +637,7 @@ html{overflow-x:hidden;max-width:100vw;}
     .group-delete-note { font-size:10px !important; color:var(--ink-faint); }
     .contact-profile-box { width:min(420px, calc(100vw - 32px)); max-width:none; }
     .contact-profile-head { display:flex; align-items:center; gap:14px; margin:2px 0 20px; }
-    .contact-profile-avatar { width:64px; height:64px; flex:none; display:flex; align-items:center; justify-content:center; border-radius:50%; color:#fff; font:700 20px 'Sora',sans-serif; }
+    .contact-profile-avatar { width:64px; height:64px; flex:none; display:flex; align-items:center; justify-content:center; border-radius:50%; color:#fff; font:700 20px 'Sora',sans-serif; position:relative; overflow:hidden; }
     .contact-profile-heading { min-width:0; }
     .contact-profile-heading strong { display:block; overflow:hidden; text-overflow:ellipsis; color:var(--ink); font:700 16px 'Sora',sans-serif; }
     .contact-profile-heading span { display:block; margin-top:4px; color:var(--ink-faint); font-size:12px; }

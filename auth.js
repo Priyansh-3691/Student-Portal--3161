@@ -765,7 +765,7 @@ export async function saveProfile({ full_name, bio, personal_email, roll_no, yea
   }
   if (!/^[1-8]$/.test(cleanSemester)) throw new Error('Select a valid semester.');
 
-  const { error } = await supabase
+  const { data: saved, error } = await supabase
     .from('profiles')
     .update({
       full_name: String(full_name || '').trim(),
@@ -775,11 +775,14 @@ export async function saveProfile({ full_name, bio, personal_email, roll_no, yea
       year: cleanYear,
       semester: cleanSemester
     })
-    .eq('id', session.user.id);
+    .eq('id', session.user.id)
+    .select('id')
+    .maybeSingle();
   if (error) {
     if (error.code === '23505') throw new Error('This roll number is already assigned to another account.');
     throw error;
   }
+  if (!saved) throw new Error('Your student profile row was not found. Please sign out and sign in again, then retry.');
 
   // Keep legacy pages (such as attendance) that still read student details
   // from auth metadata in sync with the authoritative profiles row.
@@ -797,10 +800,19 @@ export async function saveProfile({ full_name, bio, personal_email, roll_no, yea
 }
 
 export async function saveAvatarUrl(avatarUrl, publicId = null) {
+  const session = await getSession();
+  if (!session) throw new Error('Please sign in again to update your profile picture.');
+  const { data: saved, error: profileError } = await supabase.from('profiles')
+    .update({ avatar_url: avatarUrl || null })
+    .eq('id', session.user.id)
+    .select('id')
+    .maybeSingle();
+  if (profileError) throw profileError;
+  if (!saved) throw new Error('Your student profile row was not found. Please sign out and sign in again, then retry.');
   const { error } = await supabase.auth.updateUser({
     data: { avatar_url: avatarUrl || null, avatar_public_id: avatarUrl ? publicId : null }
   });
-  if (error) throw error;
+  if (error) console.warn('Profile picture saved, but auth metadata could not be synced:', error.message);
 }
 
 /* ============ Password ============ */
