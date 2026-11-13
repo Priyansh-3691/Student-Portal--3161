@@ -662,7 +662,8 @@
       grid-column: 1/-1;
       text-align: center;
       padding: 60px 20px;
-      color: var(--ink-faint)
+      color: var(--ink-faint);
+      overflow-wrap: anywhere;
     }
 
     .empty-state i {
@@ -672,6 +673,7 @@
     }
 
     .retry-resources-btn {
+      display: inline-block;
       margin-top: 18px;
       padding: 10px 18px;
       border: 0;
@@ -679,7 +681,8 @@
       background: linear-gradient(120deg, var(--blue-light), var(--blue));
       color: #fff;
       font: 700 13px 'Inter', sans-serif;
-      cursor: pointer
+      cursor: pointer;
+      text-decoration: none;
     }
 
     .modal-overlay {

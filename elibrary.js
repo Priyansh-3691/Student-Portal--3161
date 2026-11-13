@@ -20,6 +20,30 @@ import { supabase } from "./supabase-config.js";
     let selectedShareResource = null;
     let currentUser = null;
 
+    async function invokeELibraryFunction(body, { signal } = {}) {
+      const invoke = (session) => supabase.functions.invoke('elibrary-resources', {
+        body,
+        headers: { Authorization: `Bearer ${session.access_token}` },
+        ...(signal ? { signal } : {})
+      });
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) throw sessionError;
+      if (!sessionData.session) throw new Error('Your sign-in has expired. Sign in again to use E-Library.');
+
+      let result = await invoke(sessionData.session);
+      if (result.error?.context?.status !== 401) return result;
+
+      // Background tabs can wake with a stale access token before Supabase's
+      // automatic refresh timer runs. Refresh once, then retry the operation.
+      const { data: refreshed, error: refreshError } = await supabase.auth.refreshSession();
+      if (refreshError || !refreshed.session) {
+        throw new Error('Your sign-in has expired. Sign in again to use E-Library.');
+      }
+      currentUser = refreshed.session.user;
+      result = await invoke(refreshed.session);
+      return result;
+    }
+
 
     function escapeHTML(value) {
       return String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -95,10 +119,7 @@ import { supabase } from "./supabase-config.js";
       });
       try {
         return await Promise.race([
-          supabase.functions.invoke('elibrary-resources', {
-            body: { action: 'list_public' },
-            signal: controller.signal
-          }),
+          invokeELibraryFunction({ action: 'list_public' }, { signal: controller.signal }),
           timeout
         ]);
       } finally {
@@ -122,8 +143,20 @@ import { supabase } from "./supabase-config.js";
         state.replaceChildren();
         const message = document.createElement('div');
         message.className = 'empty-state';
-        message.textContent = `Could not load E-Library resources: ${detail}`;
+        const sessionExpired = /session|sign in/i.test(detail);
+        message.textContent = sessionExpired
+          ? 'Your sign-in expired. Sign in again to load E-Library resources.'
+          : `Could not load E-Library resources: ${detail}`;
         state.appendChild(message);
+        if (sessionExpired) {
+          const loginLink = document.createElement('a');
+          const loginUrl = new URL('login.html', location.href);
+          loginUrl.searchParams.set('returnTo', new URL('index.html#elibrary', location.href).href);
+          loginLink.href = loginUrl.href;
+          loginLink.className = 'retry-resources-btn';
+          loginLink.textContent = 'Sign in again';
+          message.appendChild(loginLink);
+        }
         const retryButton = document.createElement('button');
         retryButton.type = 'button';
         retryButton.className = 'retry-resources-btn';
@@ -177,7 +210,7 @@ import { supabase } from "./supabase-config.js";
       if (!resource || !currentUser || resource.ownerId !== currentUser.id) return;
       if (!await portalConfirm(`Delete "${resource.title}" from the eLibrary?`, { danger: true, confirmText: 'Delete resource' })) return;
       try {
-        const { data, error } = await supabase.functions.invoke('elibrary-resources', { body: { action: 'delete_mine', id: resource.id } });
+        const { data, error } = await invokeELibraryFunction({ action: 'delete_mine', id: resource.id });
         if (error) throw error;
         if (data?.error) throw new Error(data.error);
         resources = resources.filter(r => r.id !== resource.id);
@@ -261,11 +294,9 @@ import { supabase } from "./supabase-config.js";
         uploadStage = 'saving the resource to Firebase';
         submitBtn.innerHTML = '<i class="fas fa-database"></i> Saving Info...';
 
-        const { data: savedResource, error: saveError } = await supabase.functions.invoke('elibrary-resources', {
-          body: {
-            action: 'create', title, category, link: fileUrl,
-            public_id: cloudinaryData.public_id, resource_type: cloudinaryData.resource_type, mime: fileInput.type
-          }
+        const { data: savedResource, error: saveError } = await invokeELibraryFunction({
+          action: 'create', title, category, link: fileUrl,
+          public_id: cloudinaryData.public_id, resource_type: cloudinaryData.resource_type, mime: fileInput.type
         });
         if (saveError) throw new Error(await getEdgeFunctionErrorMessage(saveError, 'Could not save the resource metadata.'));
         if (savedResource?.error) throw new Error(savedResource.error);
