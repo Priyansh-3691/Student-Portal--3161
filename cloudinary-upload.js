@@ -24,7 +24,7 @@ export async function getCloudinaryUploadSignature(client, options) {
 export function uploadSignedCloudinaryFile(signature, file, { filename, onProgress } = {}) {
   const form = new FormData();
   form.append('file', file, filename || file.name || 'upload.dat');
-  for (const key of ['api_key', 'timestamp', 'public_id', 'upload_preset', 'overwrite', 'signature']) {
+  for (const key of ['api_key', 'timestamp', 'public_id', 'upload_preset', 'overwrite', 'allowed_formats', 'signature']) {
     form.append(key, signature[key]);
   }
   const endpoint = `https://api.cloudinary.com/v1_1/${encodeURIComponent(signature.cloud_name)}/${encodeURIComponent(signature.resource_type)}/upload`;

@@ -9,7 +9,7 @@ export function installDeveloperToolsGuard(signOutForSecurityNotice) {
   if (window === window.top) window.__mgmDeveloperToolsGuardInstalled = true;
 
   let redirectStarted = false;
-  const guardedWindows = new WeakSet();
+  const guardedDocuments = new WeakSet();
 
   function isDeveloperToolsShortcut(event) {
     const key = String(event.key || '').toLowerCase();
@@ -47,13 +47,16 @@ export function installDeveloperToolsGuard(signOutForSecurityNotice) {
   }
 
   function guardWindow(targetWindow) {
-    if (!targetWindow || guardedWindows.has(targetWindow)) return;
+    if (!targetWindow) return;
     try {
-      // Keyboard shortcuts from the portal's same-origin iframe do not bubble
-      // to the shell window, so listen in both browsing contexts.
-      void targetWindow.location.href;
+      // A browsing context keeps the same WindowProxy when its page changes,
+      // but gets a new Document. Track documents so iframe navigation can
+      // attach one listener to the new page without treating navigation as a
+      // developer-tools event.
+      const targetDocument = targetWindow.document;
+      if (!targetDocument || guardedDocuments.has(targetDocument)) return;
       targetWindow.addEventListener('keydown', handleDeveloperToolsShortcut, true);
-      guardedWindows.add(targetWindow);
+      guardedDocuments.add(targetDocument);
     } catch { /* Ignore cross-origin frames. */ }
   }
 

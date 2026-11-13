@@ -251,12 +251,15 @@ html{overflow-x:hidden;max-width:100vw;}
   const frameTheme = document.createElement('style');
   frameTheme.id = 'portal-dark-theme';
   frameTheme.textContent = `
-    :root{color-scheme:dark!important}
+    :root{color-scheme:dark!important;--bg-base:#0b1220;--surface:#141f31;--surface-alt:#1b2a40;--ink:#e7edf7;--ink-soft:#b1bed2;--ink-faint:#8594ab;--border:rgba(210,225,245,.13);--blue:#8fb0ff;--blue-light:#9bb5ff;--blue-deep:#4369d8;--success:#57d998;--danger:#ff8996;--amber:#f4c15d;--cyan:#63d9eb}
     html,body{background:#0b1220!important;color:#e7edf7!important}
     body{--bg-base:#0b1220;--surface:#141f31;--surface-alt:#1b2a40;--ink:#e7edf7;--ink-soft:#b1bed2;--ink-faint:#8594ab;--border:rgba(210,225,245,.13)}
-    body :is(.main-content,.content-area,.view,.panel,.settings-nav,.pane,.card,.subject-card,.chapter-card,.assignment-card,.notice-card,.resource-card,.study-resources-panel,.dashboard-card,.stat-card,.routine-card,.attendance-card,.fixed-bottom-bar,.modal-box,.modal-card,.modal-panel,.viewer-panel,.document-viewer-panel){background-color:#141f31!important;color:#e7edf7!important;border-color:rgba(210,225,245,.13)!important}
+    body :is(.main-content,.content-area,.view,.panel,.settings-nav,.pane,.card,.subject-card,.chapter-card,.assignment-card,.notice-card,.resource-card,.study-resources-panel,.dashboard-card,.stat-card,.routine-card,.attendance-card,.fixed-bottom-bar,.modal-box,.modal-card,.modal-panel,.viewer-panel,.document-viewer-panel,.chat-app,.chat-list,.chat-sidebar,.chat-window-pane,.chat-header,.conversation-panel,.form-section,.config-row,.filter-bar,.tabs,.search-bar,.approval-panel,.approval-item,.res-card,.viewer-toolbar,.attachment-viewer-panel,.member-row,.setting-card,.settings-card,.quick-link-card){background-color:#141f31!important;color:#e7edf7!important;border-color:rgba(210,225,245,.13)!important}
     body :is(input,select,textarea){background-color:#0f1929!important;color:#e7edf7!important;border-color:#34435b!important}
-    body :is(h1,h2,h3,h4,h5,p,label,small,td,th,.empty-note,.pane-subtitle,.config-info p){color:#d7e1f0!important}
+    body :is(h1,h2,h3,h4,h5,p,label,small,td,th,li,.empty-note,.empty-tab,.pane-subtitle,.config-info p,.form-label,.field-label,.res-title,.res-author,.chat-meta .name,.chat-meta .snippet,.chat-header-info .name,.member-row .m-info span,.member-row .m-info strong,.hint,.muted,.subtitle,.description){color:#d7e1f0!important}
+    body :is(input,select,textarea)::placeholder{color:#8594ab!important;opacity:1}
+    body :is(.btn-outline,.btn-secondary,.tab-btn:not(.active),.filter-btn:not(.active),.hicon-btn,.share-btn:not(.delete-btn),.more-menu button,.message-menu-item){background:#1b2a40!important;color:#d7e1f0!important;border-color:rgba(210,225,245,.16)!important}
+    body :is(.chat-items,.messages-area,.table-wrap)::-webkit-scrollbar-thumb{background:rgba(210,225,245,.2)!important}
     body :is(.sidebar,.chat-list,.chat-sidebar){background-color:#0a1120!important}
     body .message-menu-trigger{background:#1b2a40!important;color:#d7e1f0!important;border-color:rgba(210,225,245,.16)!important;box-shadow:0 5px 18px rgba(0,0,0,.28)!important}
     body .message-action-popover{background:rgba(20,31,49,.98)!important;color:#e7edf7!important;border-color:rgba(210,225,245,.16)!important;box-shadow:0 16px 42px rgba(0,0,0,.48)!important}

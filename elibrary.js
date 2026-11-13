@@ -52,8 +52,10 @@ import { supabase } from "./supabase-config.js";
     function safeResourceUrl(value) {
       try {
         const url = new URL(String(value || ''), location.href);
-        if (url.protocol !== 'https:' || url.hostname !== 'res.cloudinary.com' ||
-            !url.pathname.startsWith('/n4yrq0td/') || url.username || url.password) return '';
+        const parts = url.pathname.split('/').filter(Boolean);
+        if (url.protocol !== 'https:' || url.hostname !== 'res.cloudinary.com' || url.port || url.username || url.password ||
+            url.search || url.hash || parts[0] !== 'n4yrq0td' || !['image', 'raw'].includes(parts[1]) || parts[2] !== 'upload' ||
+            parts.some((part) => part === '.' || part === '..')) return '';
         return url.href;
       } catch {
         return '';
@@ -190,7 +192,7 @@ import { supabase } from "./supabase-config.js";
 
     function render() {
       const grid = document.getElementById('resGrid');
-      const filtered = resources.filter(r => (r.status === 'approved' || !r.status) && (() => {
+      const filtered = resources.filter(r => r.status === 'approved' && (() => {
         const catOk = activeCat === 'All' || r.category === activeCat;
         const searchOk = !searchTerm || String(r?.title || '').toLowerCase().includes(searchTerm);
         return catOk && searchOk;
@@ -268,13 +270,20 @@ import { supabase } from "./supabase-config.js";
       const submitBtn = document.getElementById('submitBtn');
 
       if (!title || !fileInput) return;
+      const allowedExtensions = new Set(['pdf', 'doc', 'docx', 'jpg', 'jpeg', 'png', 'webp']);
+      const extension = String(fileInput.name || '').split('.').pop().toLowerCase();
+      const allowedMimes = new Set(['application/pdf', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'image/jpeg', 'image/png', 'image/webp']);
+      if (!allowedExtensions.has(extension) || (fileInput.type && !allowedMimes.has(fileInput.type))) {
+        portalToast('Choose a PDF, DOC, DOCX, JPG, PNG, or WebP file.', 'error');
+        return;
+      }
       const { data: { session } } = await supabase.auth.getSession();
       currentUser = session?.user || null;
       if (!currentUser) {
         portalToast('Please sign in before uploading so you can manage and delete your own resources.', 'error');
         return;
       }
-      if (fileInput.size > 100 * 1024 * 1024) {
+      if (!fileInput.size || fileInput.size > 100 * 1024 * 1024) {
         portalToast('File must be 100 MB or smaller.', 'error');
         return;
       }
