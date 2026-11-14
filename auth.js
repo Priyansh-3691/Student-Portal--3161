@@ -51,28 +51,19 @@ const PRODUCTION_LOGIN_URL = `${APP_URL}/login.html`;
 const LOGIN_PAGE = 'login.html';
 const HOME_PAGE = 'index.html';
 const COET_EMAIL = /^[^\s@]+@coet\.in$/i;
-const ADMIN_EMAILS = new Set([
-  'singhpriyansh242@gmail.com',
-  'priyanshsingh91420@gmail.com'
-]);
+let currentAccessRole = '';
 
 function normalizedEmail(email) {
   return String(email || '').trim().toLowerCase();
 }
 
-function isAdminEmail(email) {
-  return ADMIN_EMAILS.has(normalizedEmail(email));
-}
-
-function isPortalEmail(email) {
-  return COET_EMAIL.test(normalizedEmail(email)) || isAdminEmail(email);
+function isStudentEmail(email) {
+  return COET_EMAIL.test(normalizedEmail(email));
 }
 
 function requireLoginEmail(email) {
   const normalized = normalizedEmail(email);
-  if (!isPortalEmail(normalized)) {
-    throw new Error('Use your @coet.in student email or an approved staff account.');
-  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) throw new Error('Enter a valid email address.');
   return normalized;
 }
 
@@ -87,7 +78,7 @@ async function requireStaffAccount(userId) {
     .select('role').eq('user_id', userId).maybeSingle();
   if (error) throw error;
   if (!['admin', 'subadmin'].includes(staff?.role || '')) {
-    throw new Error('This Gmail account is not assigned an academic staff role.');
+    throw new Error('This account is not assigned an academic staff role.');
   }
   return staff.role;
 }
@@ -107,21 +98,19 @@ export async function requireAuth() {
     redirectToLogin(returnTo);
     return null;
   }
-  if (!isPortalEmail(session.user.email)) {
-    await supabase.auth.signOut();
-    (window.top || window).location.replace(LOGIN_PAGE);
-    return null;
-  }
-  if (isAdminEmail(session.user.email)) {
-    try { await requireStaffAccount(session.user.id); }
+  const studentAccount = isStudentEmail(session.user.email);
+  let staffRole = '';
+  if (!studentAccount) {
+    try { staffRole = await requireStaffAccount(session.user.id); }
     catch {
       await supabase.auth.signOut();
       (window.top || window).location.replace(LOGIN_PAGE);
       return null;
     }
   }
+  currentAccessRole = staffRole || (studentAccount ? 'student' : '');
   const currentPage = window.location.pathname.split('/').pop().toLowerCase();
-  if (!isAdminEmail(session.user.email) && currentPage !== 'google-profile.html') {
+  if (studentAccount && currentPage !== 'google-profile.html') {
     const { data: studentProfile, error: profileError } = await supabase.from('profiles')
       .select('roll_no').eq('id', session.user.id).maybeSingle();
     if (!profileError && !studentProfile?.roll_no) {
@@ -152,15 +141,15 @@ export async function requireAuth() {
 export async function redirectIfLoggedIn() {
   const session = await getSession();
   if (!session) return false;
-  if (!isPortalEmail(session.user.email)) {
-    await supabase.auth.signOut();
-    return false;
-  }
-  if (isAdminEmail(session.user.email)) {
-    try { await requireStaffAccount(session.user.id); }
+  let staffRole = '';
+  if (isStudentEmail(session.user.email)) {
+    staffRole = 'student';
+  } else {
+    try { staffRole = await requireStaffAccount(session.user.id); }
     catch { await supabase.auth.signOut(); return false; }
   }
-  window.location.replace(getPostLoginTarget(session.user.email));
+  currentAccessRole = staffRole;
+  window.location.replace(getPostLoginTarget(session.user.email, staffRole));
   return true;
 }
 
@@ -172,10 +161,11 @@ function safeReturnTarget(value) {
   } catch { return ''; }
 }
 
-export function getPostLoginTarget(email = '') {
+export function getPostLoginTarget(email = '', accessRole = '') {
   const requested = new URLSearchParams(window.location.search).get('returnTo');
   const target = safeReturnTarget(requested);
-  if (isAdminEmail(email) && target && new URL(target).pathname.toLowerCase().endsWith('/google-profile.html')) return HOME_PAGE;
+  const role = accessRole || currentAccessRole;
+  if (['admin', 'subadmin'].includes(role) && target && new URL(target).pathname.toLowerCase().endsWith('/google-profile.html')) return HOME_PAGE;
   return target || HOME_PAGE;
 }
 
@@ -209,6 +199,9 @@ function goToLogin() {
 /* ============ Sign up ============ */
 
 export async function signUp({ name, email, password, keyword, roll, branch, year, semester }) {
+  if (typeof password !== 'string' || password.length < 12) {
+    throw new Error('Create a password with at least 12 characters.');
+  }
   if (!keyword || keyword.trim().length < 6) {
     throw new Error('The security keyword must contain at least 6 characters.');
   }
@@ -236,7 +229,7 @@ export async function signUp({ name, email, password, keyword, roll, branch, yea
   if (error) throw error;
 
   if (data.user && data.user.identities?.length === 0) {
-    throw new Error('This email address is already registered.');
+    throw new Error('Unable to create the account. Check your details or sign in.');
   }
 
   if (data.user) await saveLocalPrivateKey(data.user.id, identity.privateKey);
@@ -267,14 +260,6 @@ export async function signUp({ name, email, password, keyword, roll, branch, yea
 
 /* ============ Sign in ============ */
 
-async function resolveEmail(idOrEmail) {
-  const v = idOrEmail.trim();
-  if (v.includes('@')) return requireLoginEmail(v);
-  const { data, error } = await supabase.rpc('email_for_roll', { p_roll: v });
-  if (error || !data) throw new Error('Invalid roll number/email or password.');
-  return requireLoginEmail(data);
-}
-
 export async function startGoogleSignIn(rememberDevice = true) {
   setRememberDevice(rememberDevice);
   const callback = new URL('login.html', window.location.href);
@@ -297,19 +282,22 @@ export async function handleGoogleOAuthRedirect() {
   const { data: { session }, error } = await supabase.auth.getSession();
   if (error || !session?.user) throw new Error('Google sign-in could not be completed. Please try again.');
   const email = normalizedEmail(session.user.email);
-  if (!isPortalEmail(email) || !session.user.email_confirmed_at) {
+  if (!session.user.email_confirmed_at) {
     await supabase.auth.signOut();
     throw new Error('Use a verified @coet.in student account or an approved staff account.');
   }
-  if (isAdminEmail(email)) {
-    try { await requireStaffAccount(session.user.id); }
+  if (!isStudentEmail(email)) {
+    let staffRole;
+    try { staffRole = await requireStaffAccount(session.user.id); }
     catch {
       await supabase.auth.signOut();
-      throw new Error('This Gmail account is not assigned an academic staff role.');
+      throw new Error('This account is not assigned an academic staff role.');
     }
-    window.location.replace(getPostLoginTarget(email));
+    currentAccessRole = staffRole;
+    window.location.replace(getPostLoginTarget(email, staffRole));
     return true;
   }
+  currentAccessRole = 'student';
 
   const { data: profile, error: profileError } = await supabase.from('profiles')
     .select('id,roll_no').eq('id', session.user.id).maybeSingle();
@@ -340,7 +328,7 @@ export async function completeGoogleProfile({ full_name, roll_no, branch, year, 
   if (!['1st Year', '2nd Year', '3rd Year', '4th Year'].includes(cleanYear) || !/^[1-8]$/.test(cleanSemester)) {
     throw new Error('Select a valid year and semester.');
   }
-  if (String(password || '').length < 8) throw new Error('Create a portal password with at least 8 characters.');
+  if (String(password || '').length < 12) throw new Error('Create a portal password with at least 12 characters.');
   if (String(keyword || '').trim().length < 6) throw new Error('The security keyword must contain at least 6 characters.');
 
   const { error: passwordError } = await supabase.auth.updateUser({ password });
@@ -365,17 +353,32 @@ export async function completeGoogleProfile({ full_name, roll_no, branch, year, 
 }
 
 export async function signIn({ id, password }) {
-  const email = await resolveEmail(id);
-  const adminLogin = isAdminEmail(email);
+  if (!String(id || '').trim() || !password) throw new Error('Enter your roll number/email and password.');
+  const { data: loginResult, error: loginError } = await supabase.functions.invoke('portal-login', {
+    body: { identifier: String(id).trim(), password }
+  });
+  if (loginError || !loginResult?.session) {
+    throw new Error(loginResult?.error || 'Invalid roll number/email or password.');
+  }
+  const { data: authResult, error: sessionError } = await supabase.auth.setSession(loginResult.session);
+  if (sessionError || !authResult.session?.user) {
+    await supabase.auth.signOut();
+    throw new Error('Invalid roll number/email or password.');
+  }
+  const user = authResult.session.user;
+  const email = normalizedEmail(user.email);
+  const studentAccount = isStudentEmail(email);
 
   // 1. Firebase se check karo ki user ne email verify kiya hai ya nahi
-  if (!adminLogin) {
+  if (studentAccount) {
     try {
       const firebase = await getFirebaseAuth();
       const fbCred = await firebase.signInWithEmailAndPassword(firebase.auth, email, password);
       await firebase.reload(fbCred.user);
       if (!fbCred.user.emailVerified) {
-        await firebase.signOut(firebase.auth);
+        await supabase.auth.signOut();
+        currentAccessRole = '';
+        try { await firebase.signOut(firebase.auth); } catch { /* keep the portal session signed out */ }
         throw new Error('EMAIL_NOT_VERIFIED');
       }
       await firebase.signOut(firebase.auth);
@@ -386,20 +389,21 @@ export async function signIn({ id, password }) {
     }
   }
 
-  // 2. Supabase regular sign in
-  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-  if (error) throw new Error('Invalid roll number/email or password.');
-  if (adminLogin) {
-    try { await requireStaffAccount(data.user.id); }
+  // The server resolves roll numbers without returning the account email until
+  // Supabase Auth has accepted the password.
+  let staffRole = '';
+  if (!studentAccount) {
+    try { staffRole = await requireStaffAccount(user.id); }
     catch (staffError) {
       await supabase.auth.signOut();
       throw staffError;
     }
   }
+  currentAccessRole = staffRole || (studentAccount ? 'student' : '');
 
-  const e2eeReady = await hasLocalKey(data.user.id);
-  if (e2eeReady) await cleanupSignupMetadata(data.user);
-  return { user: data.user, e2eeReady };
+  const e2eeReady = await hasLocalKey(user.id);
+  if (e2eeReady) await cleanupSignupMetadata(user);
+  return { user, e2eeReady, staffRole };
 }
 
 function describeFirebaseEmailError(error) {
@@ -456,7 +460,8 @@ async function sendFirebaseVerification(email, password, { createIfMissing = fal
 
 export async function resendVerificationEmail({ id, password }) {
   if (!id?.trim() || !password) throw new Error('Enter your roll number/email and password first.');
-  const email = requireCoetEmail(await resolveEmail(id));
+  if (!id.includes('@')) throw new Error('Enter your @coet.in email address to resend verification.');
+  const email = requireCoetEmail(id);
   let result;
   try {
     result = await sendFirebaseVerification(email, password);
@@ -738,7 +743,12 @@ export async function signOutEverywhere() {
 export async function signOutForSecurityNotice() {
   try { sessionStorage.setItem(SECURITY_NOTICE_SIGNOUT_KEY, '1'); }
   catch { /* session storage can be disabled by browser policy */ }
-  await supabase.auth.signOut({ scope: 'local' });
+  const { error } = await supabase.auth.signOut({ scope: 'local' });
+  if (error) {
+    try { localStorage.removeItem('mgm-portal-auth'); } catch { /* storage may be disabled */ }
+    try { sessionStorage.removeItem('mgm-portal-auth'); } catch { /* storage may be disabled */ }
+    throw error;
+  }
 }
 
 /* ============ Profile ============ */
@@ -746,34 +756,30 @@ export async function signOutForSecurityNotice() {
 export async function loadProfile() {
   const session = await getSession();
   if (!session) return null;
-  const { data, error } = await supabase
-    .from('profiles').select('*').eq('id', session.user.id).single();
+  const { data, error } = await supabase.rpc('get_my_portal_profile');
   if (error) throw error;
-  return data;
+  return data || null;
 }
 
-export async function saveProfile({ full_name, bio, personal_email, roll_no, year, semester }) {
+export async function saveProfile({ full_name, bio, personal_email }) {
   const session = await getSession();
   if (!session) throw new Error('Please sign in again to update your profile.');
 
-  const cleanRoll = String(roll_no || '').trim();
-  const cleanYear = String(year || '').trim();
-  const cleanSemester = String(semester || '').trim();
-  if (!cleanRoll || cleanRoll.length > 32) throw new Error('Enter a valid roll number (up to 32 characters).');
-  if (!['1st Year', '2nd Year', '3rd Year', '4th Year'].includes(cleanYear)) {
-    throw new Error('Select a valid year.');
+  const cleanName = String(full_name || '').trim();
+  const cleanBio = String(bio || '').trim();
+  const cleanPersonalEmail = String(personal_email || '').trim();
+  if (!cleanName || cleanName.length > 100) throw new Error('Enter a name up to 100 characters.');
+  if (cleanBio.length > 240) throw new Error('Bio must be 240 characters or fewer.');
+  if (cleanPersonalEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanPersonalEmail)) {
+    throw new Error('Enter a valid personal email address.');
   }
-  if (!/^[1-8]$/.test(cleanSemester)) throw new Error('Select a valid semester.');
 
   const { data: saved, error } = await supabase
     .from('profiles')
     .update({
-      full_name: String(full_name || '').trim(),
-      bio: String(bio || '').trim(),
-      personal_email: String(personal_email || '').trim(),
-      roll_no: cleanRoll,
-      year: cleanYear,
-      semester: cleanSemester
+      full_name: cleanName,
+      bio: cleanBio,
+      personal_email: cleanPersonalEmail
     })
     .eq('id', session.user.id)
     .select('id')
@@ -784,15 +790,10 @@ export async function saveProfile({ full_name, bio, personal_email, roll_no, yea
   }
   if (!saved) throw new Error('Your student profile row was not found. Please sign out and sign in again, then retry.');
 
-  // Keep legacy pages (such as attendance) that still read student details
-  // from auth metadata in sync with the authoritative profiles row.
+  // Keep the display name in sync for legacy UI. Enrollment identity remains
+  // authoritative in profiles and cannot be changed from browser settings.
   const { error: metadataError } = await supabase.auth.updateUser({
-    data: {
-      full_name: String(full_name || '').trim(),
-      roll_no: cleanRoll,
-      year: cleanYear,
-      semester: cleanSemester
-    }
+    data: { full_name: cleanName }
   });
   if (metadataError) {
     console.warn('Student profile saved, but auth metadata could not be synced:', metadataError.message);
@@ -818,7 +819,7 @@ export async function saveAvatarUrl(avatarUrl, publicId = null) {
 /* ============ Password ============ */
 
 export async function changePassword(currentPassword, newPassword) {
-  if (newPassword.length < 6) throw new Error('The new password must contain at least 6 characters.');
+  if (typeof newPassword !== 'string' || newPassword.length < 12) throw new Error('The new password must contain at least 12 characters.');
   const session = await getSession();
   const email = session.user.email;
 
@@ -842,7 +843,10 @@ export async function changePassword(currentPassword, newPassword) {
 /* ============ Forgot Password ============ */
 
 export async function resetPasswordRequest(idOrEmail) {
-  const email = await resolveEmail(idOrEmail);
+  if (!String(idOrEmail || '').includes('@')) {
+    throw new Error('Enter your account email address to request a password reset.');
+  }
+  const email = requireLoginEmail(idOrEmail);
   const { error } = await supabase.auth.resetPasswordForEmail(email, {
     redirectTo: `${APP_URL}/reset_password.html`,
   });

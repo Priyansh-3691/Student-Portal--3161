@@ -378,23 +378,22 @@ import { requireAuth, loadProfile, saveProfile, saveAvatarUrl, changePassword, r
     try{
       const profile = {
         full_name: $('setName').value,
-        roll_no: $('setRoll').value,
-        year: $('setYear').value,
-        semester: $('setSemester').value,
         bio: $('setBio').value,
         personal_email: $('setPersonalEmail').value
       };
-      if (!profile.roll_no.trim()) { $('setRoll').focus(); throw new Error('Enter your roll number.'); }
-      if (!profile.year) { $('setYear').focus(); throw new Error('Select your current year.'); }
-      if (!profile.semester) { $('setSemester').focus(); throw new Error('Select your current semester.'); }
       button.disabled = true;
       await saveProfile(profile);
-      savedProfile = profile;
+      savedProfile = {
+        ...profile,
+        roll_no: $('setRoll').value,
+        year: $('setYear').value,
+        semester: $('setSemester').value
+      };
       currentFullName = $('setName').value.trim() || currentFullName;
       const miniProfile = document.querySelector('.profile-mini .info');
       if (miniProfile) {
         miniProfile.querySelector('strong').textContent = currentFullName;
-        miniProfile.querySelector('span').textContent = profile.roll_no.trim();
+        miniProfile.querySelector('span').textContent = $('setRoll').value.trim();
       }
       try {
         const shellName = window.parent.document.getElementById('profileName');

@@ -835,7 +835,7 @@ html{overflow-x:hidden;max-width:100vw;}
           <div class="field">
             <label for="signupPassword">Password</label>
             <div class="input-wrap">
-              <input type="password" id="signupPassword" placeholder="Create a password" required>
+              <input type="password" id="signupPassword" placeholder="At least 12 characters" minlength="12" autocomplete="new-password" required>
               <span class="toggle-eye" data-toggle-password="signupPassword">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/></svg>
               </span>
@@ -961,8 +961,8 @@ html{overflow-x:hidden;max-width:100vw;}
     if(!data.name || !data.email || !password || !data.roll){
       showMessage(signupMessage, 'Please fill in all fields.', 'error'); return;
     }
-    if(password.length < 6){
-      showMessage(signupMessage, 'Password must be at least 6 characters.', 'error'); return;
+    if(password.length < 12){
+      showMessage(signupMessage, 'Password must be at least 12 characters.', 'error'); return;
     }
 
     btn.disabled = true;

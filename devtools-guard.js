@@ -34,7 +34,7 @@ export function installDeveloperToolsGuard(signOutForSecurityNotice) {
       console.warn('Security notice sign-out did not complete:', error?.message || error);
     }
 
-    const noticeUrl = new URL('developer-mode.html', window.location.href).href;
+    const noticeUrl = new URL('developer-mode.html', import.meta.url).href;
     try { window.top.location.replace(noticeUrl); }
     catch { window.location.replace(noticeUrl); }
   }
@@ -49,10 +49,8 @@ export function installDeveloperToolsGuard(signOutForSecurityNotice) {
   function guardWindow(targetWindow) {
     if (!targetWindow) return;
     try {
-      // A browsing context keeps the same WindowProxy when its page changes,
-      // but gets a new Document. Track documents so iframe navigation can
-      // attach one listener to the new page without treating navigation as a
-      // developer-tools event.
+      // Reattach after same-origin iframe navigation. A new page gets a new
+      // Document even though the browsing context's WindowProxy is reused.
       const targetDocument = targetWindow.document;
       if (!targetDocument || guardedDocuments.has(targetDocument)) return;
       targetWindow.addEventListener('keydown', handleDeveloperToolsShortcut, true);
@@ -68,5 +66,4 @@ export function installDeveloperToolsGuard(signOutForSecurityNotice) {
   window.addEventListener('load', (event) => {
     if (event.target instanceof HTMLIFrameElement) guardWindow(event.target.contentWindow);
   }, true);
-
 }

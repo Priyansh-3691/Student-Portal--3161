@@ -1,26 +1,10 @@
 import { supabase } from './supabase-config.js';
 import { requireAuth } from './auth.js';
 
-const SUBJECTS = {
-  PY: 'Python Programming', DS: 'Data Structures', DSTL: 'Discrete Structures & Logic',
-  COA: 'Computer Organization & Architecture', TC: 'Technical Communication',
-  'MATH-IV': 'Mathematics IV', AR: 'AR', WT: 'Web Technology',
-  DWDM: 'Data Warehousing & Data Mining', DBMS: 'Database Management Systems',
-  DAA: 'Design & Analysis of Algorithms', DA: 'Data Analytics', CoI: 'Constitution of India',
-  CC: 'Cloud Computing', AI: 'Artificial Intelligence', DT: 'Design Thinking',
-  DL: 'Deep Learning', MM: 'Mentor Meeting',
+const state = {
+  user: null, classes: [], selectedClass: null, entries: [], logs: [],
+  subjectNames: {}, teacherNames: {}, busy: false,
 };
-
-const TEACHERS = {
-  KK: 'Dr. Karamjeet Kaur', PY: 'Dr. Poonam Yadav', SKM: 'Mr. Shashi Kant Mourya',
-  SG: 'Dr. Shalu Gupta', MJ: 'Ms. Monika Jaglan', RG: 'Ms. Roovi',
-  PS: 'Ms. Pooja Singh', VT: 'Ms. Vandana Tripathi', AW: 'Mr. Akhtar Warsi',
-  AS: 'Ms. Anisha Singh', RP: 'Dr. Ram Prakash', UY: 'Mr. Umesh Yadav',
-  SS: 'Mr. Sanjay Sharma', KP: 'Mr. Krishan Pal Goswami',
-  PV: 'Ms. Priyanka Verma', RC: 'Ms. Rajni Chaudhary',
-};
-
-const state = { user: null, classes: [], selectedClass: null, entries: [], logs: [], busy: false };
 const $ = (id) => document.getElementById(id);
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -41,12 +25,14 @@ function formatTime(time) {
   return `${String(h % 12 || 12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${suffix}`;
 }
 
-function subjectName(code) {
-  return SUBJECTS[code] || code;
+function subjectName(entry) {
+  const code = typeof entry === 'object' ? entry?.subject_code : entry;
+  return state.subjectNames[code] || code || 'Subject';
 }
 
-function teacherName(code) {
-  return code ? (TEACHERS[code] || code) : '';
+function teacherName(entry) {
+  const code = typeof entry === 'object' ? entry?.teacher_code : entry;
+  return code ? (state.teacherNames[code] || '') : '';
 }
 
 function toast(message, isError = false) {
@@ -93,6 +79,9 @@ function addSharedStyles() {
 function migrationHint(error) {
   console.error('Routine/attendance setup error:', error);
   const text = String(error?.message || error || '');
+  if (/routine_subject_directory|routine_teacher_directory|can_read_routine_subject|can_read_routine_teacher/i.test(text)) {
+    return 'Routine display setup is incomplete. Run schema_routine_display_directory.sql, then the local private seed SQL in Supabase SQL Editor.';
+  }
   if (/set_student_class_preference|could not find the function|function .* does not exist/i.test(text)) {
     return 'To enable class changes, run schema_set_student_class_preference.sql in this Supabase project’s SQL Editor, then reload the page.';
   }
@@ -137,6 +126,8 @@ async function saveClassPreference(classId) {
   state.selectedClass = selectedClass;
   state.entries = [];
   state.logs = [];
+  state.subjectNames = {};
+  state.teacherNames = {};
   updateStudentHeader();
   renderCurrentPage();
   await Promise.all([loadSelectedClassData(classId), loadDashboardAssignments()]);
@@ -156,6 +147,21 @@ async function loadSelectedClassData(classId = state.selectedClass?.id) {
   if (logResult.error) throw logResult.error;
   state.entries = entryResult.data || [];
   state.logs = logResult.data || [];
+
+  const subjectCodes = [...new Set(state.entries.map((entry) => entry.subject_code).filter(Boolean))];
+  const teacherCodes = [...new Set(state.entries.map((entry) => entry.teacher_code).filter(Boolean))];
+  const [subjects, teachers] = await Promise.all([
+    subjectCodes.length
+      ? supabase.from('routine_subject_directory').select('code,name').in('code', subjectCodes)
+      : Promise.resolve({ data: [], error: null }),
+    teacherCodes.length
+      ? supabase.from('routine_teacher_directory').select('code,name').in('code', teacherCodes)
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+  if (subjects.error) throw subjects.error;
+  if (teachers.error) throw teachers.error;
+  state.subjectNames = Object.fromEntries((subjects.data || []).map((row) => [row.code, row.name]));
+  state.teacherNames = Object.fromEntries((teachers.data || []).map((row) => [row.code, row.name]));
 }
 
 function renderDashboardAssignments(items, error = '') {
@@ -342,7 +348,7 @@ function renderRoutine(target, entries, emptyText = 'No timetable entries for th
   target.innerHTML = entries.map((entry) => {
     const live = localDateKey(now) === localDateKey(new Date())
       && nowMinutes >= periodMinutes(entry.starts_at) && nowMinutes < periodMinutes(entry.ends_at);
-    const teacher = teacherName(entry.teacher_code);
+    const teacher = teacherName(entry);
     const details = [
       `${formatTime(entry.starts_at)}–${formatTime(entry.ends_at)}`,
       teacher,
@@ -351,7 +357,7 @@ function renderRoutine(target, entries, emptyText = 'No timetable entries for th
     return `<div class="routine-row">
       <div class="routine-period">Period ${entry.period_no}<br>${esc(formatTime(entry.starts_at))}</div>
       <div class="routine-copy ${live ? 'is-live' : ''}">
-        <h4>${esc(subjectName(entry.subject_code))}</h4>
+        <h4>${esc(subjectName(entry))}</h4>
         <p>${esc(details)}</p>
         ${live ? '<span class="routine-live">LIVE NOW</span>' : ''}
       </div>
@@ -379,8 +385,8 @@ function renderDashboard() {
   renderRoutine($('dashboardRoutine'), todaysEntries, 'No periods are scheduled for this class today.');
   if ($('routineDate')) $('routineDate').textContent = today.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' });
   if ($('heroAttendanceValue')) $('heroAttendanceValue').textContent = `${stats.percent}%`;
-  if ($('heroCurrentValue')) $('heroCurrentValue').textContent = live ? live.subject_code : '—';
-  if ($('heroNextValue')) $('heroNextValue').textContent = next ? next.subject_code : 'No more';
+  if ($('heroCurrentValue')) $('heroCurrentValue').textContent = live ? subjectName(live) : '—';
+  if ($('heroNextValue')) $('heroNextValue').textContent = next ? subjectName(next) : 'No more';
   if ($('heroClassValue')) $('heroClassValue').textContent = state.selectedClass
     ? `${state.selectedClass.year_no}Y ${state.selectedClass.section}` : 'Choose class';
   if ($('attendancePct')) $('attendancePct').textContent = `${stats.percent}%`;
@@ -452,7 +458,7 @@ function renderAttendanceSubjects() {
   }
   wrap.innerHTML = entries.map((entry) => {
     const log = attendanceLogFor(entry.id, date);
-    const teacher = teacherName(entry.teacher_code);
+    const teacher = teacherName(entry);
     const subline = [
       `Period ${entry.period_no} · ${formatTime(entry.starts_at)}–${formatTime(entry.ends_at)}`,
       teacher,
@@ -460,10 +466,10 @@ function renderAttendanceSubjects() {
     ].filter(Boolean).join(' · ');
     return `<div class="subject-row">
       <div class="s-icon icon-indigo"><i class="fas fa-book-open"></i></div>
-      <div class="s-name">${esc(subjectName(entry.subject_code))}<small>${esc(subline)}</small></div>
+      <div class="s-name">${esc(subjectName(entry))}<small>${esc(subline)}</small></div>
       <div class="log-btns">
-        <button class="log-btn present ${log?.status === 'present' ? 'active' : ''}" data-entry="${esc(entry.id)}" data-status="present" aria-label="Mark ${esc(subjectName(entry.subject_code))} present"><i class="fas fa-check"></i> Present</button>
-        <button class="log-btn absent ${log?.status === 'absent' ? 'active' : ''}" data-entry="${esc(entry.id)}" data-status="absent" aria-label="Mark ${esc(subjectName(entry.subject_code))} absent"><i class="fas fa-times"></i> Absent</button>
+        <button class="log-btn present ${log?.status === 'present' ? 'active' : ''}" data-entry="${esc(entry.id)}" data-status="present" aria-label="Mark ${esc(subjectName(entry))} present"><i class="fas fa-check"></i> Present</button>
+        <button class="log-btn absent ${log?.status === 'absent' ? 'active' : ''}" data-entry="${esc(entry.id)}" data-status="absent" aria-label="Mark ${esc(subjectName(entry))} absent"><i class="fas fa-times"></i> Absent</button>
       </div>
     </div>`;
   }).join('');
@@ -501,7 +507,7 @@ function renderLogTable() {
   body.innerHTML = sorted.slice(0, 100).map((log) => {
     const entry = state.entries.find((item) => item.id === log.timetable_entry_id);
     const date = new Date(`${log.attendance_date}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
-    const label = entry ? `${subjectName(entry.subject_code)} · P${entry.period_no}` : 'Timetable period';
+    const label = entry ? `${subjectName(entry)} · P${entry.period_no}` : 'Timetable period';
     return `<tr>
       <td class="date-cell">${esc(date)}</td>
       <td>${esc(label)}</td>
@@ -579,7 +585,7 @@ function openDateLog(date) {
   $('modalDate').textContent = dateObject.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   $('modalSubject').innerHTML = entries.map((entry) => {
     const log = attendanceLogFor(entry.id, date);
-    return `<option value="${esc(entry.id)}">P${entry.period_no} · ${esc(subjectName(entry.subject_code))} · ${esc(formatTime(entry.starts_at))}${log ? ` · currently ${esc(log.status)}` : ''}</option>`;
+    return `<option value="${esc(entry.id)}">P${entry.period_no} · ${esc(subjectName(entry))} · ${esc(formatTime(entry.starts_at))}${log ? ` · currently ${esc(log.status)}` : ''}</option>`;
   }).join('');
   $('modalOverlay').classList.add('open');
   $('modalOverlay').dataset.date = date;
