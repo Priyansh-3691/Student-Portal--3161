@@ -87,7 +87,13 @@ async function requireStaffAccount(userId) {
 
 export async function getSession() {
   const { data } = await supabase.auth.getSession();
-  return data.session;
+  const session = data.session;
+  if (session && !session.user.email_confirmed_at) {
+    await supabase.auth.signOut();
+    currentAccessRole = '';
+    return null;
+  }
+  return session;
 }
 
 export async function requireAuth() {
@@ -96,6 +102,12 @@ export async function requireAuth() {
     let returnTo = window.location.href;
     try { returnTo = window.top.location.href; } catch { /* use the current page */ }
     redirectToLogin(returnTo);
+    return null;
+  }
+  if (!session.user.email_confirmed_at) {
+    await supabase.auth.signOut();
+    currentAccessRole = '';
+    redirectToLogin();
     return null;
   }
   const studentAccount = isStudentEmail(session.user.email);
@@ -141,6 +153,11 @@ export async function requireAuth() {
 export async function redirectIfLoggedIn() {
   const session = await getSession();
   if (!session) return false;
+  if (!session.user.email_confirmed_at) {
+    await supabase.auth.signOut();
+    currentAccessRole = '';
+    return false;
+  }
   let staffRole = '';
   if (isStudentEmail(session.user.email)) {
     staffRole = 'student';
@@ -358,7 +375,12 @@ export async function signIn({ id, password }) {
     body: { identifier: String(id).trim(), password }
   });
   if (loginError || !loginResult?.session) {
-    throw new Error(loginResult?.error || 'Invalid roll number/email or password.');
+    let message = loginResult?.error || '';
+    if (!message && loginError?.context?.json) {
+      try { message = (await loginError.context.clone().json())?.error || ''; }
+      catch { /* use the generic error below */ }
+    }
+    throw new Error(message || 'Invalid roll number/email or password.');
   }
   const { data: authResult, error: sessionError } = await supabase.auth.setSession(loginResult.session);
   if (sessionError || !authResult.session?.user) {
@@ -369,24 +391,10 @@ export async function signIn({ id, password }) {
   const email = normalizedEmail(user.email);
   const studentAccount = isStudentEmail(email);
 
-  // 1. Firebase se check karo ki user ne email verify kiya hai ya nahi
-  if (studentAccount) {
-    try {
-      const firebase = await getFirebaseAuth();
-      const fbCred = await firebase.signInWithEmailAndPassword(firebase.auth, email, password);
-      await firebase.reload(fbCred.user);
-      if (!fbCred.user.emailVerified) {
-        await supabase.auth.signOut();
-        currentAccessRole = '';
-        try { await firebase.signOut(firebase.auth); } catch { /* keep the portal session signed out */ }
-        throw new Error('EMAIL_NOT_VERIFIED');
-      }
-      await firebase.signOut(firebase.auth);
-    } catch (fbErr) {
-      if (fbErr.message === 'EMAIL_NOT_VERIFIED') {
-        throw new Error('Please verify your email address first! Check your inbox for the verification link.');
-      }
-    }
+  if (!user.email_confirmed_at) {
+    await supabase.auth.signOut();
+    currentAccessRole = '';
+    throw new Error('Verify the portal email link before signing in.');
   }
 
   // The server resolves roll numbers without returning the account email until

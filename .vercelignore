@@ -1,0 +1,6 @@
+# Setup notes and SQL are for maintainers, not public static files.
+*.md
+schema_*.sql
+
+# Edge Functions deploy with the Supabase CLI, not with the Vercel static site.
+supabase/**

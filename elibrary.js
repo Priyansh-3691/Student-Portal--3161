@@ -28,7 +28,11 @@ import { supabase } from "./supabase-config.js";
       });
       const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
       if (sessionError) throw sessionError;
-      if (!sessionData.session) throw new Error('Your sign-in has expired. Sign in again to use E-Library.');
+      if (!sessionData.session?.user?.email_confirmed_at) {
+        await supabase.auth.signOut();
+        currentUser = null;
+        throw new Error('Verify your email and sign in again to use E-Library.');
+      }
 
       let result = await invoke(sessionData.session);
       if (result.error?.context?.status !== 401) return result;
@@ -278,7 +282,8 @@ import { supabase } from "./supabase-config.js";
         return;
       }
       const { data: { session } } = await supabase.auth.getSession();
-      currentUser = session?.user || null;
+      if (session?.user && !session.user.email_confirmed_at) await supabase.auth.signOut();
+      currentUser = session?.user?.email_confirmed_at ? session.user : null;
       if (!currentUser) {
         portalToast('Please sign in before uploading so you can manage and delete your own resources.', 'error');
         return;
@@ -328,7 +333,8 @@ import { supabase } from "./supabase-config.js";
 
     // Initial Load Call
     const { data: { session } } = await supabase.auth.getSession();
-    currentUser = session?.user || null;
+    if (session?.user && !session.user.email_confirmed_at) await supabase.auth.signOut();
+    currentUser = session?.user?.email_confirmed_at ? session.user : null;
     if (!currentUser) {
       const loginUrl = new URL('login.html', location.href);
       loginUrl.searchParams.set('returnTo', location.href);
@@ -336,7 +342,7 @@ import { supabase } from "./supabase-config.js";
       catch { location.replace(loginUrl.href); }
     } else {
       supabase.auth.onAuthStateChange((_event, session) => {
-        currentUser = session?.user || null;
+        currentUser = session?.user?.email_confirmed_at ? session.user : null;
         render();
       });
       loadResources().then(() => {
