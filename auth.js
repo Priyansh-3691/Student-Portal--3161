@@ -1,4 +1,4 @@
-// auth.js
+
 import { supabase } from './supabase-config.js';
 import {
   createIdentity, restoreIdentity,
@@ -19,8 +19,7 @@ const firebaseConfig = {
   measurementId: "G-2PSJWK1GNM"
 };
 
-// Load Firebase only when verification runs, so a blocked Firebase CDN does
-// not prevent the rest of the portal modules and their button handlers from starting.
+
 let firebaseAuthPromise;
 function getFirebaseAuth() {
   if (!firebaseAuthPromise) {
@@ -83,7 +82,7 @@ async function requireStaffAccount(userId) {
   return staff.role;
 }
 
-/* ============ Session ============ */
+
 
 export async function getSession() {
   const { data } = await supabase.auth.getSession();
@@ -137,12 +136,11 @@ export async function requireAuth() {
   supabase.auth.onAuthStateChange((event) => {
     if (event === 'SIGNED_OUT') {
       if (manualSignOutInProgress || window !== window.top) return;
-      // A DevTools deterrent sign-out should end the session without deleting
-      // the user's locally stored E2EE identity keys.
+    
       try {
         if (sessionStorage.getItem(SECURITY_NOTICE_SIGNOUT_KEY) === '1') return;
-      } catch { /* continue with normal key cleanup when storage is unavailable */ }
-      // A remote sign-out must not wait for IndexedDB key cleanup to navigate.
+      } catch {  }
+    
       wipeLocalKeys(session.user.id).catch(() => {});
       goToLogin();
     }
@@ -213,7 +211,7 @@ function goToLogin() {
   }
 }
 
-/* ============ Sign up ============ */
+
 
 export async function signUp({ name, email, password, keyword, roll, branch, year, semester }) {
   if (typeof password !== 'string' || password.length < 12) {
@@ -225,10 +223,10 @@ export async function signUp({ name, email, password, keyword, roll, branch, yea
 
   const cleanEmail = requireCoetEmail(email);
 
-  // 1. E2EE Keys generate karo
+ 
   const identity = await createIdentity(keyword, password);
 
-  // 2. Supabase mein user profile, roll number aur keys save karo
+ 
   const { data, error } = await supabase.auth.signUp({
     email: cleanEmail,
     password,
@@ -251,9 +249,6 @@ export async function signUp({ name, email, password, keyword, roll, branch, yea
 
   if (data.user) await saveLocalPrivateKey(data.user.id, identity.privateKey);
 
-  // 3. Send Firebase verification. Reuse an existing unverified Firebase
-  // account on retries instead of silently losing the email to
-  // auth/email-already-in-use.
   let emailVerificationSent = false;
   let emailAlreadyVerified = false;
   let emailVerificationError = '';
@@ -275,7 +270,7 @@ export async function signUp({ name, email, password, keyword, roll, branch, yea
   };
 }
 
-/* ============ Sign in ============ */
+
 
 export async function startGoogleSignIn(rememberDevice = true) {
   setRememberDevice(rememberDevice);
@@ -378,7 +373,7 @@ export async function signIn({ id, password }) {
     let message = loginResult?.error || '';
     if (!message && loginError?.context?.json) {
       try { message = (await loginError.context.clone().json())?.error || ''; }
-      catch { /* use the generic error below */ }
+      catch {  }
     }
     throw new Error(message || 'Invalid roll number/email or password.');
   }
@@ -397,8 +392,7 @@ export async function signIn({ id, password }) {
     throw new Error('Verify the portal email link before signing in.');
   }
 
-  // The server resolves roll numbers without returning the account email until
-  // Supabase Auth has accepted the password.
+
   let staffRole = '';
   if (!studentAccount) {
     try { staffRole = await requireStaffAccount(user.id); }
@@ -431,8 +425,6 @@ function describeFirebaseEmailError(error) {
   if (code === 'auth/user-not-found' || code === 'auth/invalid-credential' || code === 'auth/wrong-password') {
     return 'We could not verify these credentials. Check the email and password, then try again.';
   }
-  // Keep provider-specific diagnostics in the console only; signup UI stays
-  // provider-neutral and does not expose raw authentication error text.
   return 'The verification service could not send the email. Please try again later.';
 }
 
@@ -478,9 +470,7 @@ export async function resendVerificationEmail({ id, password }) {
       .includes(error?.code);
     if (!mayNeedFirebaseAccount) throw new Error(describeFirebaseEmailError(error));
 
-    // If the portal account exists but its Firebase identity was never created
-    // (for example Firebase was unavailable during signup), verify the portal
-    // credentials before creating that Firebase identity here.
+  
     const { error: portalError } = await supabase.auth.signInWithPassword({ email, password });
     if (portalError) {
       throw new Error('Could not verify your portal credentials to set up email verification. Check your password and confirm any portal email link first.');
@@ -496,7 +486,6 @@ export async function resendVerificationEmail({ id, password }) {
   return { email, ...result, sent: !result.alreadyVerified };
 }
 
-/* ============ E2EE unlock ============ */
 
 export async function hasLocalKey(userId) {
   try { return !!(await getLocalPrivateKey(userId)); } catch { return false; }
@@ -514,7 +503,7 @@ export async function unlockWithKeyword(keyword) {
 
   const key = await restoreIdentity(backup, keyword);
   await saveLocalPrivateKey(user.id, key);
-  try { await cleanupSignupMetadata(user); } catch { /* ignore */ }
+  try { await cleanupSignupMetadata(user); } catch { }
   return key;
 }
 
@@ -556,7 +545,7 @@ export async function changeSecurityKeyword({ currentPassword, currentKeyword, n
 
   const next = await rewrapIdentityForRecovery(backup, currentKeyword, newKeyword, currentPassword);
   await rotateKeyBackup(backup, next.keywordBackup);
-  try { await cleanupSignupMetadata(session.user); } catch { /* ignore legacy metadata cleanup failure */ }
+  try { await cleanupSignupMetadata(session.user); } catch {  }
   return { keywordBackup: next.keywordBackup, recoveryBackup: next.recoveryBackup };
 }
 
@@ -595,8 +584,7 @@ export async function resetSecurityKeywordWithRecoveryFile({ currentPassword, re
   return { keywordBackup: next.keywordBackup, recoveryBackup: next.recoveryBackup };
 }
 
-// Start a fresh E2EE identity when both the old keyword and recovery file are
-// unavailable. Old ciphertext cannot be decrypted with the replacement key.
+
 export async function resetChatIdentity({ currentPassword, newKeyword }) {
   if (!currentPassword || !newKeyword?.trim()) throw new Error('MISSING_RESET_FIELDS');
   if (newKeyword.trim().length < 6) throw new Error('KEYWORD_TOO_SHORT');
@@ -711,7 +699,7 @@ async function cleanupSignupMetadata(user) {
   }
 }
 
-/* ============ Sign out ============ */
+
 
 export async function signOut() {
   if (manualSignOutPromise) return manualSignOutPromise;
@@ -722,9 +710,9 @@ export async function signOut() {
       const { error } = await supabase.auth.signOut({ scope: 'local' });
       if (error) throw error;
     } catch {
-      // A local logout must still finish if Supabase cannot clear its session.
-      try { localStorage.removeItem('mgm-portal-auth'); } catch { /* storage may be blocked */ }
-      try { sessionStorage.removeItem('mgm-portal-auth'); } catch { /* storage may be blocked */ }
+     
+      try { localStorage.removeItem('mgm-portal-auth'); } catch {}
+      try { sessionStorage.removeItem('mgm-portal-auth'); } catch {  }
     }
     if (session?.user?.id) {
       await Promise.race([
@@ -743,23 +731,22 @@ export async function signOut() {
 
 export async function signOutEverywhere() {
   const session = await getSession();
-  if (session) { try { await wipeLocalKeys(session.user.id); } catch { /* still sign out */ } }
+  if (session) { try { await wipeLocalKeys(session.user.id); } catch { } }
   await supabase.auth.signOut({ scope: 'global' });
   goToLogin();
 }
 
 export async function signOutForSecurityNotice() {
   try { sessionStorage.setItem(SECURITY_NOTICE_SIGNOUT_KEY, '1'); }
-  catch { /* session storage can be disabled by browser policy */ }
+  catch {  }
   const { error } = await supabase.auth.signOut({ scope: 'local' });
   if (error) {
-    try { localStorage.removeItem('mgm-portal-auth'); } catch { /* storage may be disabled */ }
-    try { sessionStorage.removeItem('mgm-portal-auth'); } catch { /* storage may be disabled */ }
+    try { localStorage.removeItem('mgm-portal-auth'); } catch {  }
+    try { sessionStorage.removeItem('mgm-portal-auth'); } catch {  }
     throw error;
   }
 }
 
-/* ============ Profile ============ */
 
 export async function loadProfile() {
   const session = await getSession();
