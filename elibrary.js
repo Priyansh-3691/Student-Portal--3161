@@ -37,8 +37,7 @@ import { supabase } from "./supabase-config.js";
       let result = await invoke(sessionData.session);
       if (result.error?.context?.status !== 401) return result;
 
-      // Background tabs can wake with a stale access token before Supabase's
-      // automatic refresh timer runs. Refresh once, then retry the operation.
+     
       const { data: refreshed, error: refreshError } = await supabase.auth.refreshSession();
       if (refreshError || !refreshed.session) {
         throw new Error('Your sign-in has expired. Sign in again to use E-Library.');
@@ -67,8 +66,7 @@ import { supabase } from "./supabase-config.js";
     }
 
     function resourcePageUrl(resource) {
-      // Open shared resources inside the portal shell so the recipient keeps
-      // the normal portal navigation and can return to Community/E-Library.
+     
       const url = new URL('index.html', location.href);
       url.searchParams.set('resource', String(resource.id));
       url.hash = 'elibrary';
@@ -113,7 +111,7 @@ import { supabase } from "./supabase-config.js";
       document.getElementById('shareOverlay').classList.add('open');
     }
 
-    // The backend returns approved resources only; pending documents stay private.
+ 
     async function invokeResourceList() {
       const controller = new AbortController();
       let timeoutId;
@@ -139,7 +137,7 @@ import { supabase } from "./supabase-config.js";
         if (error) throw new Error(await getEdgeFunctionErrorMessage(error, 'Could not load E-Library resources.'));
         if (data?.error) throw new Error(data.error);
         resources = data?.resources || [];
-        // Sort array locally by timestamp (newest first)
+      
         resources.sort((a, b) => b.timestamp - a.timestamp);
         render();
       } catch (error) {
@@ -228,7 +226,7 @@ import { supabase } from "./supabase-config.js";
       }
     }
 
-    // UI Event Listeners
+   
     document.getElementById('tabRow').addEventListener('click', e => {
       const btn = e.target.closest('.tab-btn'); if (!btn) return;
       document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
@@ -298,13 +296,13 @@ import { supabase } from "./supabase-config.js";
       let uploadStage = 'requesting upload authorization';
 
       try {
-        // The server checks the signed-in student and signs only an E-Library upload.
+     
         const uploadSignature = await getCloudinaryUploadSignature(supabase, { purpose: 'elibrary_resource' });
         uploadStage = 'uploading the file to Cloudinary';
         const cloudinaryData = await uploadSignedCloudinaryFile(uploadSignature, fileInput);
 
         const fileUrl = cloudinaryData.secure_url;
-        // Step B: Save metadata to Firebase Firestore
+      
         uploadStage = 'saving the resource to Firebase';
         submitBtn.innerHTML = '<i class="fas fa-database"></i> Saving Info...';
 
@@ -315,7 +313,6 @@ import { supabase } from "./supabase-config.js";
         if (saveError) throw new Error(await getEdgeFunctionErrorMessage(saveError, 'Could not save the resource metadata.'));
         if (savedResource?.error) throw new Error(savedResource.error);
 
-        // Reset UI & Refresh List
         document.getElementById('contributeForm').reset();
         overlay.classList.remove('open');
         showToast('Upload sent for admin approval');
@@ -331,7 +328,6 @@ import { supabase } from "./supabase-config.js";
       }
     });
 
-    // Initial Load Call
     const { data: { session } } = await supabase.auth.getSession();
     if (session?.user && !session.user.email_confirmed_at) await supabase.auth.signOut();
     currentUser = session?.user?.email_confirmed_at ? session.user : null;
