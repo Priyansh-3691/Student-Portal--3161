@@ -1,6 +1,6 @@
 function clearSecurityNoticeFlag() {
   try { sessionStorage.removeItem('mgm-security-notice-signout'); }
-  catch { /* session storage may be disabled */ }
+  catch {  }
 }
 
 document.querySelector('a[href="./login.html"]')?.addEventListener('click', clearSecurityNoticeFlag);
