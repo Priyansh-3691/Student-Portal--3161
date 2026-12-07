@@ -454,6 +454,13 @@
             border-color: var(--ink);
         }
 
+        /* Keep the selected All chip readable when dark mode changes --ink. */
+        .chip.active[data-category="all"] {
+            background: var(--blue);
+            color: #fff;
+            border-color: var(--blue);
+        }
+
         .chip.active[data-category="exams"] {
             background: var(--amber);
             border-color: var(--amber);

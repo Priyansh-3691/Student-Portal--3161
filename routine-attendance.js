@@ -52,6 +52,11 @@ function toast(message, isError = false) {
 
 function addSharedStyles() {
   if ($('routineSharedStyles')) return;
+  try {
+    const darkMode = document.cookie.match(/(?:^|;\s*)mgm_portal_dark_mode=([01])/)?.[1]
+      ?? localStorage.getItem('mgm_portal_dark_mode');
+    document.documentElement.classList.toggle('portal-dark-mode', darkMode === '1');
+  } catch (_) {}
   const style = document.createElement('style');
   style.id = 'routineSharedStyles';
   style.textContent = `
@@ -69,6 +74,12 @@ function addSharedStyles() {
     .class-dialog label{display:block;font-size:12px;font-weight:700;color:#536079;margin-bottom:8px}.class-dialog select{width:100%;padding:13px 14px;border:1px solid #d7deeb;border-radius:12px;background:#fff;color:#18243d;font:600 14px Inter,sans-serif}
     .class-dialog-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:18px}.class-dialog-actions button{border:0;border-radius:11px;padding:11px 16px;font:700 13px Inter,sans-serif;cursor:pointer}
     .class-dialog-cancel{background:#f1f4f9;color:#536079}.class-dialog-save{background:#2e5ce6;color:#fff}.class-dialog-save:disabled{opacity:.55;cursor:wait}
+    html.portal-dark-mode .class-dialog{background:#17243a;border-color:#33445f;color:#e7edf7}
+    html.portal-dark-mode .class-dialog h2{color:#f2f6ff}
+    html.portal-dark-mode .class-dialog p{color:#b1bed2}
+    html.portal-dark-mode .class-dialog label{color:#c6d2e5}
+    html.portal-dark-mode .class-dialog select{background:#0f1b2d;border-color:#435571;color:#e7edf7;color-scheme:dark}
+    html.portal-dark-mode .class-dialog-cancel{background:#263650;color:#d9e3f3}
     #scheduleToast{position:fixed;z-index:100001;left:50%;bottom:24px;transform:translate(-50%,12px);opacity:0;pointer-events:none;max-width:min(92vw,560px);padding:12px 16px;border-radius:12px;background:#15233e;color:#fff;font:600 13px Inter,sans-serif;box-shadow:0 8px 30px rgba(15,27,51,.25);transition:.2s}
     #scheduleToast.show{opacity:1;transform:translate(-50%,0)}#scheduleToast.error{background:#9b3029}
     @media(max-width:560px){.class-dialog{padding:22px 18px}.routine-period{flex-basis:82px;font-size:10px}.routine-row{gap:9px}}
