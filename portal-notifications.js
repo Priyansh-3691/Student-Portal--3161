@@ -15,7 +15,7 @@ function prepareNotificationAudio() {
     if (notificationAudioContext.state === 'suspended') {
       notificationAudioContext.resume().catch(() => {});
     }
-  } catch { /* sound remains unavailable; visual notifications still work */ }
+  } catch { }
 }
 
 if (typeof window !== 'undefined') {
@@ -55,7 +55,7 @@ export function playPortalNotificationSound() {
     } else {
       playChime();
     }
-  } catch { /* sound is optional; do not block the notification */ }
+  } catch {  }
 }
 
 function storageKey(userId) {
