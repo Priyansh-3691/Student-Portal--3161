@@ -1,4 +1,4 @@
-// community.js -- Module B: Community Real-time Chat (1:1 DMs)
+
 import { requireAuth, supabase, unlockWithKeyword } from './auth.js';
 import { getLocalPrivateKey } from './e2ee.js';
 import {
@@ -11,7 +11,7 @@ import {
   CHAT_ARCHIVE_BATCH_SIZE, CHAT_ARCHIVE_KEEP_RECENT, CHAT_ARCHIVE_AGE_MS
 } from './chat-config.js';
 
-/* ====================== helpers ====================== */
+
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -64,7 +64,7 @@ let pendingResourceShare = '';
 try {
   const groupInviteToken = new URLSearchParams(location.search).get('group_invite');
   if (groupInviteToken && /^[0-9a-f]{64}$/i.test(groupInviteToken)) sessionStorage.setItem('mgm_pending_group_invite', groupInviteToken.toLowerCase());
-} catch { /* session storage can be unavailable in private contexts */ }
+} catch {}
 try {
   const sharedUrl = new URL(new URLSearchParams(location.search).get('share') || '');
   const isSharedElibraryResource = sharedUrl.searchParams.has('resource') && (
@@ -74,7 +74,7 @@ try {
   if (sharedUrl.origin === location.origin && isSharedElibraryResource) {
     pendingResourceShare = `Shared notes: ${sharedUrl.href}`;
   }
-} catch { /* no valid shared resource link */ }
+} catch {  }
 const istDate = (iso) => new Date(new Date(iso).getTime() + IST_MS).toISOString().slice(0, 10);
 
 function appendTextWithLinks(container, text) {
@@ -92,8 +92,7 @@ function appendTextWithLinks(container, text) {
         url.pathname.endsWith('/elibrary.html') ||
         (url.pathname.endsWith('/index.html') && url.hash === '#elibrary')
       );
-      // Upgrade old direct E-Library links to the portal route, which keeps
-      // the main navigation available and returns users to the portal shell.
+    
       if (url.origin === location.origin && url.pathname.endsWith('/elibrary.html') && url.searchParams.has('resource')) {
         const portalUrl = new URL('index.html', url);
         portalUrl.searchParams.set('resource', url.searchParams.get('resource'));
@@ -103,9 +102,7 @@ function appendTextWithLinks(container, text) {
       }
       const link = document.createElement('a');
       link.href = url.href;
-      // Library links must escape the portal's content iframe; otherwise the
-      // portal shell loads inside itself and duplicates the navigation sidebar.
-      // Navigating the top-level tab still preserves normal browser history.
+    
       link.target = isElibraryResource && url.origin === location.origin ? '_top' : '_blank';
       if (link.target === '_blank') link.rel = 'noopener noreferrer';
       link.textContent = value;
@@ -141,22 +138,22 @@ function toast(text, icon) {
   window._toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
 }
 
-/* mute list (sirf is device ki preference) */
+
 let muted = new Set();
 try { muted = new Set(JSON.parse(localStorage.getItem('mgm_chat_muted') || '[]')); } catch { /* ignore */ }
 const saveMuted = () => { try { localStorage.setItem('mgm_chat_muted', JSON.stringify([...muted])); } catch { /* ignore */ } };
 
-/* ====================== state ====================== */
+
 const S = {
   me: null,
-  priv: null,                 // meri private CryptoKey (IndexedDB se)
-  convs: new Map(),           // id -> conversation
-  blocked: new Set(),         // jinhe maine block kiya
+  priv: null,                 
+  convs: new Map(),          
+  blocked: new Set(),         
   online: new Set(),
   current: null,
   replyTarget: null,
-  blobs: new Map(),           // decrypted attachment cache
-  attachmentDraft: [],        // selected files waiting for explicit Send
+  blobs: new Map(),           
+  attachmentDraft: [],        
   attachmentDraftConversationId: null,
   readReceiptsSent: new Set(),
   attachmentSending: false,
@@ -265,7 +262,7 @@ function upsertConv(row, profMap, members = []) {
   return c;
 }
 
-/* ====================== unlock chat (Security Keyword) ====================== */
+
 function openUnlock() {
   ensureUnlockUI();
   $('unlockErr').style.display = 'none';
@@ -301,7 +298,7 @@ function ensureUnlockUI() {
   $('unlockInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') doUnlock(); });
 }
 
-// Chat window ke neeche input ki jagah dikhne wali "Chat locked" bar
+
 function ensureLockBlock() {
   if ($('lockBlock')) return;
   const b = document.createElement('div');
@@ -356,7 +353,7 @@ async function doUnlock() {
   $('unlockModal').classList.remove('show');
   toast('Chat unlocked', 'fa-lock-open');
 
-  // Jo messages "locked" dikha rahe the unhe dobara decrypt karo
+
   for (const c of S.convs.values()) {
     for (const m of c.messages) if (m._p?._err) delete m._p;
     await Promise.all(c.messages.map((m) => decryptMsg(c, m)));
@@ -367,7 +364,7 @@ async function doUnlock() {
   if (c) await openConv(c.id); else renderChatWindow();
 }
 
-/* ====================== crypto glue ====================== */
+
 async function keyFor(c, requestedVersion = c.groupKeyVersion || 1) {
   if (!S.priv) throw new Error('NO_LOCAL_KEY');
   if (c.isGroup) {
@@ -429,8 +426,7 @@ function warnReceiptSetup(error) {
 
 async function fetchReceiptRows(messageIds) {
   if (!messageIds?.length) return [];
-  // Read the RLS-protected table directly first. The sender select policy allows
-  // only receipts for their own messages; RPC is a fallback for older PostgREST caches.
+ 
   const { data, error } = await supabase.from('message_receipts')
     .select('message_id,delivered_at,read_at').in('message_id', messageIds);
   if (!error && data?.length) return data;
@@ -447,8 +443,7 @@ async function addMessages(c, rows) {
   const joinedAt = c.isGroup && c.myJoinedAt ? new Date(c.myJoinedAt).getTime() : null;
   const fresh = rows.filter((m) => !c.ids.has(m.id)
     && (joinedAt === null || new Date(m.created_at).getTime() >= joinedAt));
-  // Reserve IDs before any awaits so a local insert and its realtime echo
-  // cannot race and render the same attachment twice.
+ 
   fresh.forEach((m) => c.ids.add(m.id));
   try {
   await Promise.all(fresh.map((m) => decryptMsg(c, m)));
@@ -572,7 +567,7 @@ function previewOf(m) {
   return senderPrefix + body;
 }
 
-/* ====================== load data ====================== */
+
 async function loadConversations(quiet = false) {
   const { data: rows, error } = await supabase.from('conversations')
     .select('*').order('last_message_at', { ascending: false });
@@ -637,7 +632,6 @@ async function syncConversationList() {
   } finally { conversationSyncInFlight = false; }
 }
 
-// Chat list ke snippets ke liye recent messages ek hi query me
 async function loadPreviews() {
   if (!S.priv) return;
   const { data } = await supabase.from('messages').select('*')
@@ -682,13 +676,13 @@ async function loadInitial(c) {
   void archiveOverflow(c);
 }
 
-/* ---------- Archive: index Supabase 'chat_archives' me, files Cloudinary par ---------- */
+
 async function loadNextArchive(c) {
   if (!c.archiveFiles) {
     let q = supabase.from('chat_archives').select('url, archive_date')
       .eq('conversation_id', c.id)
       .order('archive_date', { ascending: false })
-      .order('created_at', { ascending: false });          // newest -> oldest
+      .order('created_at', { ascending: false });          
     if (c.clearedBefore) q = q.gte('archive_date', istDate(c.clearedBefore));
     const { data, error } = await q;
     if (error) throw error;
@@ -700,14 +694,14 @@ async function loadNextArchive(c) {
   const file = c.archiveFiles[c.archiveIdx++];
   try {
     if (!isTrustedCloudinaryUrl(file.url, 'raw')) throw new Error('INVALID_ARCHIVE_URL');
-    const r = await fetch(file.url);                         // browser seedha Cloudinary se padhta hai
+    const r = await fetch(file.url);                        
     if (!r.ok) throw new Error('ARCHIVE_' + r.status);
     let msgs = (await r.json()).messages || [];
     if (c.clearedBefore) msgs = msgs.filter((m) => new Date(m.created_at) > new Date(c.clearedBefore));
     msgs.forEach((m) => { m.archived = true; });
-    return await addMessages(c, msgs);                       // client-side decrypt yahin hota hai
+    return await addMessages(c, msgs);                     
   } catch (e) {
-    c.archiveIdx--;                                          // fail hua to isi file ko dobara try karenge
+    c.archiveIdx--;                                         
     throw e;
   }
 }
@@ -715,7 +709,7 @@ async function loadNextArchive(c) {
 async function loadOlder(c) {
   if (!c || c.loading || !c.loaded || (c.liveExhausted && c.archiveDone)) return false;
   c.loading = true;
-  if (S.current === c.id) renderMessages(c, 'stay');   // "Loading older..." dikhane ke liye
+  if (S.current === c.id) renderMessages(c, 'stay');  
   let added = 0;
   try {
     if (!c.liveExhausted) {
@@ -756,7 +750,7 @@ async function loadOlder(c) {
   return added > 0;
 }
 
-/* ====================== rendering: lists ====================== */
+
 function snippetFor(c, isReq) {
   if (isReq) return 'Wants to connect with you';
   if (!S.priv) return '';
@@ -830,14 +824,13 @@ const renderListsSoon = () => { clearTimeout(listTimer); listTimer = setTimeout(
 function applySearchFilter() {
   const q = $('searchInput').value.trim().toLowerCase();
   document.querySelectorAll('.chat-item').forEach((item) => {
-    // Filter only the chat title and member identifier; previews and message
-    // payload fields never participate in list search.
+  
     const hay = ((item.dataset.name || '') + ' ' + (item.dataset.sub || '')).toLowerCase();
     item.style.display = (!q || hay.includes(q)) ? 'flex' : 'none';
   });
 }
 
-/* ====================== rendering: chat window ====================== */
+
 function renderChatWindow() {
   const c = cur();
   const hdrStatus = $('hdrStatus');
@@ -1466,7 +1459,7 @@ function pendingUploadRow(pending) {
   return row;
 }
 
-// mode: 'bottom' (naya msg/open), 'prepend' (purane upar add hue), 'stay'
+
 function renderMessages(c, mode = 'bottom') {
   const area = $('messagesArea');
   const prevH = area.scrollHeight, prevTop = area.scrollTop;
@@ -1591,7 +1584,7 @@ function rollbackOptimisticMessage(c, message) {
   if (S.current === c.id) renderMessages(c, 'stay');
 }
 
-// Agar messages kam hain aur scrollbar nahi bana, to scroll event nahi aayega: khud purane load karo
+
 async function fillIfShort(c, depth = 0) {
   const area = $('messagesArea');
   if (depth > 6 || S.current !== c.id) return;
@@ -1601,7 +1594,6 @@ async function fillIfShort(c, depth = 0) {
   if (got) await fillIfShort(c, depth + 1);
 }
 
-/* ====================== open conversation ====================== */
 function openMobilePane() {
   const chatApp = document.querySelector('.chat-app');
   const wasOpen = chatApp.classList.contains('mobile-chat-open');
@@ -1732,13 +1724,12 @@ async function openConv(id) {
     toast('The notes link is ready. Review it before sending.', 'fa-link');
   }
   await recordReceived(c, c.messages, true);
-  // Refresh receipt ticks in place so the message list and scroll position stay put.
+  
   await refreshOutgoingReceipts(c);
   fillIfShort(c);
   void catchUpCurrentConversation();
 }
 
-/* ====================== sending ====================== */
 function messageExcerpt(m) {
   if (!m) return 'Message';
   if (m._p?._err) return 'Message unavailable';
@@ -1950,8 +1941,7 @@ async function archiveOverflow(c) {
       if (selectError) throw selectError;
       if (!(messages || []).length) break;
 
-      // Preserve a small live window; never delete until Cloudinary has accepted
-      // the archive and Supabase has committed its index row.
+
       const url = await uploadArchiveToCloudinary(messages, c.id);
       const { data: archiveResult, error: archiveError } = await supabase.functions.invoke('archive-chat', {
         body: {
@@ -2186,7 +2176,6 @@ async function sendComposer() {
   return sendText();
 }
 
-/* ====================== realtime ====================== */
 async function onConvChange(row, isInsert) {
   let members = [];
   let profs;
@@ -2349,7 +2338,7 @@ function subscribeRealtime() {
   }
 }
 
-/* ====================== actions: requests / block / clear / report ====================== */
+
 async function respond(c, accept) {
   const { error } = await supabase.rpc('respond_request', { p_conv: c.id, p_accept: accept });
   if (error) { toast(error.message, 'fa-triangle-exclamation'); return; }
@@ -2426,7 +2415,6 @@ async function reportChat(c) {
   toast(error ? 'Unable to submit report.' : 'Report submitted. The team will review it.', error ? 'fa-triangle-exclamation' : 'fa-flag');
 }
 
-/* ====================== new chat modal ====================== */
 let searchTimer = null;
 let groupSearchTimer = null;
 const selectedGroupMembers = new Map();
@@ -2543,7 +2531,7 @@ async function createGroup() {
   } finally { button.disabled = false; }
 }
 
-/* ====================== group info / admin controls ====================== */
+
 function groupAdmin(c) {
   return Boolean(c?.isGroup && c.members.some((member) => member.id === S.me && member.role === 'admin'));
 }
@@ -3022,7 +3010,7 @@ async function startChatWith(profile) {
   if (!incoming && c.status === 'pending' && !c.loaded) toast('Request sent. You can send up to three messages while you wait for acceptance.', 'fa-paper-plane');
 }
 
-/* ====================== wiring ====================== */
+
 function wireUI() {
   $('emergencyRecover').addEventListener('click', async () => {
     const button = $('emergencyRecover'); button.disabled = true; button.textContent = 'Checking…';
@@ -3071,8 +3059,7 @@ function wireUI() {
     const c = cur();
     if (!c) return;
     markCurrentRead();
-    // Keyboard/viewport adjustments while composing can move the scroll area;
-    // don't mistake that for a deliberate scroll to load older history.
+
     if (document.activeElement !== $('msgInput') && messagesArea.scrollTop < 80) void loadOlder(c);
   }, { passive: true });
   // tabs
@@ -3084,7 +3071,7 @@ function wireUI() {
     });
   }));
 
-  // list clicks (chats + requests)
+ 
   ['tab-chats', 'tab-requests'].forEach((id) => $(id).addEventListener('click', (e) => {
     const item = e.target.closest('.chat-item');
     if (!item) return;
@@ -3168,7 +3155,7 @@ function wireUI() {
     if (button && cur()?.isGroup) removeGroupMember(cur(), button.dataset.removeGroupMember);
   });
 
-  // request / blocked banners inside window
+  
   $('requestBlock').addEventListener('click', (e) => {
     const act = e.target.closest('[data-action]')?.dataset.action;
     const c = cur(); if (!c) return;
@@ -3263,8 +3250,6 @@ function wireUI() {
     });
   });
 
-  // infinite scroll up -> live table, phir Cloudinary archive
-  // mobile back
   $('backToListBtn').addEventListener('click', () => {
     if (history.state && history.state.mgmChatOpen) history.back(); else closeMobilePane();
   });
@@ -3276,10 +3261,10 @@ function wireUI() {
     closeMobilePane();
   });
 
-  // search in list
+  
   $('searchInput').addEventListener('input', applySearchFilter);
 
-  // new chat modal
+
   const selectCreatePane = (tab) => {
     document.querySelectorAll('.create-tab-btn').forEach((button) => button.classList.toggle('active', button.dataset.ctab === tab));
     $('createPane-chat').style.display = tab === 'chat' ? 'block' : 'none';
@@ -3352,7 +3337,7 @@ function wireUI() {
   });
 }
 
-/* ====================== init ====================== */
+
 async function init(userId) {
   S.me = userId;
   wireUI();
