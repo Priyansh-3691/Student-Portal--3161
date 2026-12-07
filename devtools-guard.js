@@ -3,7 +3,7 @@ let guardInstalled = false;
 export function installDeveloperToolsGuard(signOutForSecurityNotice) {
   try {
     if (window !== window.top && window.top.__mgmDeveloperToolsGuardInstalled) return;
-  } catch { /* continue with a local guard in a cross-origin embedding */ }
+  } catch {  }
   if (guardInstalled) return;
   guardInstalled = true;
   if (window === window.top) window.__mgmDeveloperToolsGuardInstalled = true;
@@ -49,13 +49,12 @@ export function installDeveloperToolsGuard(signOutForSecurityNotice) {
   function guardWindow(targetWindow) {
     if (!targetWindow) return;
     try {
-      // Reattach after same-origin iframe navigation. A new page gets a new
-      // Document even though the browsing context's WindowProxy is reused.
+     
       const targetDocument = targetWindow.document;
       if (!targetDocument || guardedDocuments.has(targetDocument)) return;
       targetWindow.addEventListener('keydown', handleDeveloperToolsShortcut, true);
       guardedDocuments.add(targetDocument);
-    } catch { /* Ignore cross-origin frames. */ }
+    } catch { }
   }
 
   guardWindow(window);
