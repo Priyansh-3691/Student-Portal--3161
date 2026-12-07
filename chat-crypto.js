@@ -1,5 +1,4 @@
-// chat-crypto.js -- message + attachment encryption (AES-GCM)
-// Conversation key = ECDH(meri private key, uska public key) -> dono taraf same AES key.
+
 import { deriveSharedKey } from './e2ee.js';
 import { CLOUDINARY_CLOUD, EMERGENCY_CLOUDINARY_CLOUD } from './chat-config.js';
 
@@ -16,7 +15,7 @@ export function toB64(buf) {
 }
 export const fromB64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
-/* ---------- conversation key ---------- */
+
 const keyCache = new Map();
 
 export async function getConversationKey(convId, myPrivateKey, theirPublicJwk) {
@@ -28,8 +27,7 @@ export async function getConversationKey(convId, myPrivateKey, theirPublicJwk) {
   return keyCache.get(cacheKey);
 }
 
-/* ---------- text / payload ---------- */
-// payload: { t:'text', text } ya { t:'file', text, file:{url,key,iv,name,size,mime} }
+
 export async function encryptPayload(aesKey, payload) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, aesKey, enc.encode(JSON.stringify(payload)));
@@ -41,9 +39,7 @@ export async function decryptPayload(aesKey, { ciphertext, iv }) {
   return JSON.parse(dec.decode(pt));
 }
 
-/* ---------- attachments ---------- */
-// File ko browser me hi encrypt karte hain. Cloudinary par sirf ciphertext jaata hai;
-// file ki key + iv message ke encrypted payload ke andar jaati hai.
+
 export async function encryptFile(file) {
   const fileKey = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
   const iv = crypto.getRandomValues(new Uint8Array(12));
