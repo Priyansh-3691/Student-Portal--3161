@@ -1,9 +1,4 @@
-// e2ee.js
-// - ECDH P-256 key pair (chat ke liye shared secret derive hota hai)
-// - Private key: IndexedDB me NON-EXTRACTABLE CryptoKey ke roop me (JS se read/export nahi hoti)
-// - Server backup: private key is wrapped with the Security Keyword (PBKDF2 -> AES-GCM).
-// - Downloadable recovery backup: a second wrap uses the account password, so the file can restore the key after a keyword reset.
-//   Both copies contain ciphertext only; passwords and plaintext key stay in the browser.
+
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -14,7 +9,7 @@ export const PBKDF2_ITERATIONS = 310000;
 const b64   = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
 const unb64 = (s)   => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
-/* ---------------- IndexedDB (local private key store) ---------------- */
+
 const DB_NAME = 'mgm_e2ee';
 const STORE   = 'keys';
 const REMEMBER_KEY_PREFIX = 'mgm_e2ee_remember_';
@@ -47,8 +42,7 @@ async function readRememberedKey(uid) {
   if (!isLocalKeyRemembered(uid)) return null;
   const stored = await idbRun('readonly', (s) => s.get(`priv:${uid}`));
   if (!stored) return null;
-  // Accept the original CryptoKey format and records written during the
-  // temporary expiry implementation, without expiring remembered devices.
+
   return stored.key || stored;
 }
 
@@ -57,18 +51,17 @@ export async function getLocalPrivateKey(uid) {
 }
 
 export const saveLocalPrivateKey = async (uid, key) => {
-  // Keep the chat key on this browser/device until the portal session ends.
-  try { await navigator.storage?.persist?.(); } catch { /* ignore */ }
+
+  try { await navigator.storage?.persist?.(); } catch {  }
   const result = await idbRun('readwrite', (s) => s.put(key, `priv:${uid}`));
-  try { localStorage.setItem(`${REMEMBER_KEY_PREFIX}${uid}`, '1'); } catch { /* ignore */ }
+  try { localStorage.setItem(`${REMEMBER_KEY_PREFIX}${uid}`, '1'); } catch { }
   return result;
 };
 export async function wipeLocalKeys(uid) {
-  try { localStorage.removeItem(`${REMEMBER_KEY_PREFIX}${uid}`); } catch { /* ignore */ }
+  try { localStorage.removeItem(`${REMEMBER_KEY_PREFIX}${uid}`); } catch {  }
   return idbRun('readwrite', (s) => s.delete(`priv:${uid}`));
 }
 
-/* ---------------- Keyword -> AES wrap key ---------------- */
 async function deriveWrapKey(password, salt, iterations, normalizeKeyword = true) {
   const secret = normalizeKeyword
     ? String(password).trim().toLowerCase().normalize('NFKC')
@@ -95,9 +88,8 @@ async function wrapPrivateJwk(privJwk, password, normalizeKeyword = true) {
   return { wrapped_key: b64(ct), salt: b64(salt), iv: b64(iv), iterations: PBKDF2_ITERATIONS };
 }
 
-/* ---------------- Public API ---------------- */
 
-/** New identity: key pair + keyword-wrapped server backup + account-password-wrapped recovery copy. */
+
 export async function createIdentity(keyword, accountPassword = keyword) {
   const pair = await crypto.subtle.generateKey(CURVE, true, KEY_USAGES);
   const privJwk   = await crypto.subtle.exportKey('jwk', pair.privateKey);
@@ -105,12 +97,10 @@ export async function createIdentity(keyword, accountPassword = keyword) {
   const backup    = await wrapPrivateJwk(privJwk, keyword);
   const recoveryBackup = await wrapPrivateJwk(privJwk, accountPassword, false);
 
-  // Storage ke liye non-extractable copy
   const privateKey = await crypto.subtle.importKey('jwk', privJwk, CURVE, false, KEY_USAGES);
   return { publicJwk, backup, recoveryBackup, privateKey };
 }
 
-/** Backup + keyword se private key wapas. Galat keyword par 'WRONG_KEYWORD' throw. */
 export async function restoreIdentity(backup, password, normalizeKeyword = true) {
   const privJwk = await unwrapPrivateJwk(backup, password, normalizeKeyword);
   return crypto.subtle.importKey('jwk', privJwk, CURVE, false, KEY_USAGES);
@@ -138,7 +128,6 @@ async function unwrapPrivateJwk(backup, password, normalizeKeyword = true) {
   }
 }
 
-/** Rewrap the same chat identity under a new keyword and account password. */
 export async function rewrapRecoveryIdentity(backup, accountPassword, newKeyword) {
   const privJwk = await unwrapPrivateJwk(backup, accountPassword, false);
   return {
@@ -147,7 +136,7 @@ export async function rewrapRecoveryIdentity(backup, accountPassword, newKeyword
   };
 }
 
-/** Make both fresh wrappers after a normal keyword change. */
+
 export async function rewrapIdentityForRecovery(backup, currentKeyword, newKeyword, accountPassword) {
   const privJwk = await unwrapPrivateJwk(backup, currentKeyword);
   return {
@@ -156,7 +145,6 @@ export async function rewrapIdentityForRecovery(backup, currentKeyword, newKeywo
   };
 }
 
-/** Refresh only the account-password-encrypted copy after an account password change. */
 export async function refreshRecoveryIdentity(backup, currentKeyword, accountPassword) {
   const privJwk = await unwrapPrivateJwk(backup, currentKeyword);
   return {
@@ -165,7 +153,7 @@ export async function refreshRecoveryIdentity(backup, currentKeyword, accountPas
   };
 }
 
-/** Re-encrypt an existing identity backup under a replacement keyword. */
+
 export async function rewrapIdentityBackup(backup, currentKeyword, newKeyword) {
   let plain;
   try {
@@ -191,7 +179,6 @@ export async function rewrapIdentityBackup(backup, currentKeyword, newKeyword) {
   return wrapPrivateJwk(privJwk, newKeyword);
 }
 
-/** Chat ke liye: apni private key + doosre ki public JWK -> AES-GCM session key. */
 export async function deriveSharedKey(myPrivateKey, theirPublicJwk) {
   const theirPub = await crypto.subtle.importKey('jwk', theirPublicJwk, CURVE, false, []);
   return crypto.subtle.deriveKey(
